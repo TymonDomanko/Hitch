@@ -963,7 +963,8 @@
     const add = (d) => saveItem(s, d, t).item;
     const tent = add({ name: 'Patrol tent', code: 'TNT', total: 8, category: 'Camping', location: 'Container 1', minLevel: 2, checklistMode: 'compulsory', checklist: 'All pegs present\nNo tears or holes\nDry before packing\nPoles complete' });
     const stove = add({ name: 'Trangia stove', code: 'STV', total: 10, category: 'Cooking', location: 'Kitchen cupboard', checklist: 'Burner clean\nAll parts present' });
-    const gas = add({ name: 'Gas bottle', total: 14, category: 'Cooking', location: 'Kitchen cupboard' });
+    const gas = add({ name: 'Gas bottle', total: 14, category: 'Cooking', location: 'Kitchen cupboard', returnStates: 'Full\nPart used\nEmpty', readyStates: 'Full', minLevel: 4 });
+    setLevels(s, gas.id, { Full: 9, 'Part used': 3, Empty: 2 }, t);
     stove.needs = [{ itemId: gas.id, per: 1 }]; // booking a stove books a gas bottle with it
     const gaz = add({ name: 'Gazebo', total: 2, category: 'Events', location: 'Shed' });
     const fak = add({ name: 'First aid kit', code: 'FAK', total: 4, category: 'Safety', location: 'Hall cupboard', minLevel: 2 });
@@ -996,6 +997,48 @@
     saveUnit(s, trl.id, 2, { reg: 'TRL-102', serial: '6T9BT2019K1000102', note: '', dates: { 'Rego expiry': a(12) } }, t);
     saveUnit(s, trl.id, 3, { reg: 'TRL-103', serial: '6T9BT2019K1000103', note: '', dates: { 'Rego expiry': a(-5) } }, t); // expired: can't be booked
     createBooking(s, { itemId: trl.id, qty: 1, start: a(6), end: a(8), borrower: 'Explorers', purpose: 'Sailing day', driver: 'Pat Lee' }, a(-30));
+
+    /* ---- more of everything, so the demo shows what the app can do ---- */
+    const worth = (it, bought, value, notes) => Object.assign(it, { purchased: bought, value, notes: notes || it.notes || '' });
+    worth(tent, a(-900), 189, 'Bought from the outdoor store. Spare pegs live in the lid of the Container 1 tub.'); worth(stove, a(-1200), 45); worth(gas, a(-60), 18.5);
+    worth(gaz, a(-500), 420, 'Two 3x3 m gazebos. Weights are in the shed.'); worth(fak, a(-300), 65, 'Restock from the pharmacy list pinned inside the lid.'); worth(ruck, a(-700), 120);
+    // numbered, QR-tracked tents
+    const dome = add({ name: 'Dome tent', code: 'DOM', total: 4, category: 'Camping', location: 'Container 1', tracked: true, minLevel: 1, checklist: 'Inner and fly present\nZips run freely\nDry before packing' });
+    worth(dome, a(-400), 240, 'Numbered 1-4. Each has its own QR sticker on the bag.');
+    [[1, 'Blue bag'], [2, 'Small tear in groundsheet, patched'], [3, ''], [4, 'Newest, bought after Summer Camp']].forEach(([n, note]) => saveUnit(s, dome.id, n, { note }, t));
+    // a kit, so a whole camp-out list goes on a booking in one go
+    const sleep = s.items.find(i => i.name === 'Sleeping bag'), liner = s.items.find(i => i.name === 'Sleeping bag liner');
+    saveKit(s, { name: 'Weekend hike kit', lines: [{ itemId: ruck.id, qty: 4 }, { itemId: dome.id, qty: 2 }, { itemId: fak.id, qty: 1 }] }, t);
+    saveKit(s, { name: 'Patrol cooking kit', lines: [{ itemId: stove.id, qty: 2 }, { itemId: gas.id, qty: 2 }] }, t);
+    // past usage: on time, late, and a cancelled booking, so History, Reports and unit history have something in them
+    const past = (it, qty, st, en, who, why, retOn, units) => { const b = createBooking(s, { itemId: it.id, qty, start: a(st), end: a(en), borrower: who, purpose: why }, a(st - 14)).booking; if (units) units.forEach(n => scanCheckOut(s, b.id, n, null, a(st))); else checkOut(s, b.id, a(st)); returnBooking(s, b.id, { qty, units: units || undefined }, a(retOn === undefined ? en : retOn)); return b; };
+    past(fak, 2, -50, -48, 'Scouts', 'Autumn camp');
+    past(tent, 3, -45, -42, 'Cubs', 'Pack holiday', -39);          // returned late
+    past(gaz, 1, -30, -29, 'Beavers', 'Sausage sizzle');
+    past(dome, 2, -26, -24, 'Venturers', 'Hiking weekend', -24, [1, 2]);
+    past(dome, 1, -12, -11, 'Explorers', 'Overnight hike', -10, [3]);
+    past(ruck, 6, -20, -18, 'Explorers', 'Duke of Edinburgh qualifier');
+    const cx = createBooking(s, { itemId: fak.id, qty: 1, start: a(-8), end: a(-7), borrower: 'Cubs', purpose: 'Postponed outing' }, a(-15)).booking; cancelBooking(s, cx.id, a(-9));
+    // maintenance: a fixed problem, tasks done on time, one overdue, one due soon
+    reportIssue(s, tent.id, 1, 'Zip broken on door', a(-40)); resolveIssue(s, tent.id, tent.issues[0].id, 'Replaced zip', a(-33));
+    reportIssue(s, dome.id, 1, 'Pole snapped', a(-6));
+    addTask(s, dome.id, 'Waterproof the flysheets', 180, a(-200)); addTask(s, ruck.id, 'Check straps & buckles', 120, a(-130));
+    completeTask(s, ruck.id, ruck.tasks[0].id, 'All good, two buckles replaced', a(-125));
+    // trailers and boats: usage history on a trailer, a second trailer in use now, boats with their own Rego / skipper
+    const tUse = (st, en, who, why, drv, n) => { const b = createBooking(s, { itemId: trl.id, qty: 1, start: a(st), end: a(en), borrower: who, purpose: why, driver: drv }, a(st - 10)).booking; scanCheckOut(s, b.id, n, null, a(st)); returnBooking(s, b.id, { qty: 1, units: [n] }, a(en)); };
+    tUse(-60, -58, 'Scouts', 'Regatta', 'Sam Wood', 1); tUse(-33, -31, 'Venturers', 'Lake day', 'Priya Nair', 1); tUse(-21, -20, 'Explorers', 'Sailing training', 'Pat Lee', 2); tUse(-9, -8, 'Scouts', 'Boat shed move', 'Sam Wood', 1);
+    const canoe = add({ name: 'Canoe', code: 'CAN', total: 5, category: 'Boating', location: 'Boat shed', kind: 'boat' });
+    worth(canoe, a(-600), 650);
+    [[1, 'CAN-01', 400], [2, 'CAN-02', 25], [3, 'CAN-03', 200], [4, 'CAN-04', -2], [5, 'CAN-05', 150]].forEach(([n, reg, d]) => saveUnit(s, canoe.id, n, { reg, serial: 'HIN-' + (7000 + n), note: '', dates: { 'Rego expiry': a(d) } }, t));
+    const cb = createBooking(s, { itemId: canoe.id, qty: 2, start: a(-1), end: a(1), borrower: 'Venturers', purpose: 'River paddle', driver: 'Jo Marsh' }, a(-12)).booking; scanCheckOut(s, cb.id, 1, null, a(-1)); scanCheckOut(s, cb.id, 3, null, a(-1));
+    createBooking(s, { itemId: canoe.id, qty: 3, start: a(14), end: a(16), borrower: 'Scouts', purpose: 'Canoe skills', driver: 'Pat Lee' }, a(-2));
+    createBooking(s, { itemId: trl.id, qty: 1, start: a(14), end: a(16), borrower: 'Scouts', purpose: 'Canoe skills', driver: 'Pat Lee' }, a(-2));
+    // a patrol with no gear booked, a second event, and bookings made by other leaders
+    const hike = saveEvent(s, { name: 'District hike', start: a(35), end: a(36) }, t);
+    saveEventPatrol(s, { eventId: hike.id, name: 'Wolves', members: 'Kim\nRae\nTom' }, t);
+    createBooking(s, { itemId: ruck.id, qty: 4, start: a(35), end: a(36), assign: { type: 'event', eventId: hike.id } }, a(-5));
+    createBooking(s, { itemId: dome.id, qty: 2, start: a(7), end: a(9), borrower: 'Cubs', purpose: 'Pack holiday prep', createdBy: 'Demo Leader' }, a(-3));
+    saveTeam(s, { name: 'Boating team', members: ['Demo Leader'], maintenance: false }, t);
     saveTeam(s, { name: 'Maintenance crew', members: ['Demo Leader'], maintenance: true }, t);
     s.bookings.filter(b => b.status === 'booked').slice(0, 3).forEach(b => { b.createdBy = 'Demo Leader'; }); // so the demo leader's Home has something to show
     return s;
