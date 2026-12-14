@@ -2,6 +2,9 @@
 
 Each group runs its **own copy** of the tool on its own free Cloudflare account. Your data stays yours and is never shared with other groups. Allow about 15 minutes.
 
+## Try it first
+The **demo site** is a pretend group you can sign into as an admin, leader or viewer with no sign-up. It resets every night, so play freely. The link is at the top of the [README](https://github.com/TymonDomanko/scout-inventory#readme). In any group, **Settings → Take the tour** shows a short guided tour of the main screens.
+
 ## 1. Deploy
 1. Make a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and a free [GitHub account](https://github.com/signup) if you don't have them.
 2. Press the **Deploy to Cloudflare** button at the top of the [README](https://github.com/TymonDomanko/scout-inventory#readme).
