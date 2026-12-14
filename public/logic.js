@@ -287,11 +287,14 @@
     if (val !== null && !(val >= 0 && val <= 10000000)) return { ok: false, error: 'Value should be a dollar amount, e.g. 120 or 119.95.' };
     let it = data.id && s.items.find(i => i.id === data.id);
     if (!it) { it = { id: uid(), issues: [], tasks: [], history: [] }; s.items.push(it); log(s, `Added ${name} (×${total})`, today); }
-    Object.assign(it, { name, code: (data.code || '').trim(), category: (data.category || '').trim(),
+    const kind = data.kind === 'trailer' || data.kind === 'boat' ? data.kind : ''; // trailers and boats are always numbered, always need a driver, and carry a Rego expiry
+    const tr = !!kind || data.tracked === true || data.tracked === 'on';
+    if (kind) { data.tracked = true; data.needsDriver = true; data.requirements = REGO; }
+    Object.assign(it, { kind, name, code: (data.code || '').trim(), category: (data.category || '').trim(),
       location: (data.location || '').trim(), total, minLevel: parseInt(data.minLevel, 10) || 0,
-      checklist: (data.checklist || '').trim(), checklistRequired: required, tracked: data.tracked === true || data.tracked === 'on', returnStates: parseStates(data.returnStates), notes: (data.notes || '').trim(),
+      checklist: (data.checklist || '').trim(), checklistRequired: required, tracked: tr, returnStates: parseStates(data.returnStates), notes: (data.notes || '').trim(),
       purchased: bought, value: val === null ? null : Math.round(val * 100) / 100,
-      requirements: data.tracked === true || data.tracked === 'on' ? parseStates(data.requirements).slice(0, 6) : [], needsDriver: data.needsDriver === true || data.needsDriver === 'on' });
+      requirements: tr ? (data.requirements === undefined ? (it.requirements || []) : parseStates(data.requirements).slice(0, 6)) : [], needsDriver: data.needsDriver === undefined ? !!it.needsDriver : data.needsDriver === true || data.needsDriver === 'on' });
     { const names = it.returnStates || [], want = parseStates(data.readyStates).map(x => names.find(n => n.toLowerCase() === x.toLowerCase())).filter(Boolean); // blank = every state is ready
       it.readyStates = want.length >= names.length ? [] : want; }
     if (data.bundle) { it.bundle = String(data.bundle).trim().replace(/\s+/g, ' ').slice(0, 40); migrateBundles(s); } // old-style input
@@ -744,7 +747,7 @@
   }
   /* ---------- individually tracked units: "Bell tent #3" has its own QR code, issues and holder ---------- */
   const unitName = (it, n) => `${it.name} #${n}`;
-  const DRIVER = 'Driver / skipper';
+  const DRIVER = 'Driver / skipper', REGO = 'Rego expiry';
   // A unit's dated requirements that run out before `by` (e.g. registration 2027-03-01).
   const expiredReqs = (it, n, by) => { const dt = ((it.units || {})[n] || {}).dates || {}; return (it.requirements || []).filter(r => dt[r] && dt[r] < by).map(r => ({ name: r, date: dt[r] })); };
   // Details and dates for one numbered unit: registration/ID, serial, notes, and a date for each of the item's dated requirements.
@@ -860,10 +863,10 @@
     createBooking(s, { itemId: gaz.id, qty: 1, start: a(20), end: a(24), assign: { type: 'event', eventId: camp.id } }, a(-30));
     reportIssue(s, stove.id, 1, 'Burner dented, leaking fuel', a(-3));
     // trailers and boats: numbered units, dated requirements and a mandatory driver / skipper
-    const trl = add({ name: 'Boat trailer', code: 'BTR', total: 3, category: 'Boating', location: 'Boat shed', tracked: true, requirements: 'Registration, Insurance', needsDriver: true });
-    saveUnit(s, trl.id, 1, { reg: 'TRL-101', serial: '', note: '', dates: { Registration: a(300), Insurance: a(300) } }, t);
-    saveUnit(s, trl.id, 2, { reg: 'TRL-102', serial: '', note: '', dates: { Registration: a(12), Insurance: a(200) } }, t);
-    saveUnit(s, trl.id, 3, { reg: 'TRL-103', serial: '', note: '', dates: { Registration: a(-5), Insurance: a(200) } }, t); // expired: can't be booked
+    const trl = add({ name: 'Boat trailer', code: 'BTR', total: 3, category: 'Boating', location: 'Boat shed', kind: 'trailer' });
+    saveUnit(s, trl.id, 1, { reg: 'TRL-101', serial: '6T9BT2019K1000101', note: '', dates: { 'Rego expiry': a(300) } }, t);
+    saveUnit(s, trl.id, 2, { reg: 'TRL-102', serial: '6T9BT2019K1000102', note: '', dates: { 'Rego expiry': a(12) } }, t);
+    saveUnit(s, trl.id, 3, { reg: 'TRL-103', serial: '6T9BT2019K1000103', note: '', dates: { 'Rego expiry': a(-5) } }, t); // expired: can't be booked
     createBooking(s, { itemId: trl.id, qty: 1, start: a(6), end: a(8), borrower: 'Explorers', purpose: 'Sailing day', driver: 'Pat Lee' }, a(-30));
     return s;
   }

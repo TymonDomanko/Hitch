@@ -560,6 +560,16 @@ t('purchase date and value', () => {
   const v = L.totalValue(s); assert(v.total >= 79.8 && v.missing >= 1);
   assert.strictEqual(L.saveItem(s, { id: a.id, name: 'Pot', total: 4, value: '' }, T).item.value, null); // can be cleared
 });
+t('vehicle type: trailers and boats are numbered, need a driver and carry a Rego expiry; gear is untouched', () => {
+  const s = L.emptyState ? L.emptyState() : { items: [], bookings: [], patrols: [], events: [], log: [] };
+  const v = L.saveItem(s, { name: 'Box trailer', total: 2, kind: 'trailer' }, '2026-12-01').item;
+  assert(v.kind === 'trailer' && v.tracked && v.needsDriver && v.requirements.length === 1 && v.requirements[0] === 'Rego expiry');
+  const g = L.saveItem(s, { name: 'Tent', total: 2 }, '2026-12-01').item;
+  assert(g.kind === '' && !g.tracked && !g.needsDriver && !g.requirements.length);
+  assert(L.saveUnit(s, v.id, 1, { reg: '1AB 2CD', serial: 'VIN123', dates: { 'Rego expiry': '2026-12-05' } }, '2026-12-01').ok);
+  assert(L.datesBlocked(v, '2026-12-10') === 1 && L.datesBlocked(v, '2026-12-04') === 0);
+  const e = L.saveItem(s, { id: g.id, name: 'Tent', total: 2 }, '2026-12-01').item; assert(e.kind === '');
+});
 t('trailers and boats: dated requirements block expired units; driver / skipper is mandatory per item', () => {
   const { s } = mk();
   const tr = L.saveItem(s, { name: 'Boat trailer', total: 3, tracked: true, requirements: 'Registration, Insurance', needsDriver: true }, T).item;
