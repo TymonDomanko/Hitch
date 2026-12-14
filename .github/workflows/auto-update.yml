@@ -29,6 +29,9 @@ jobs:
         run: |
           if [ -n "$(gh issue list --state open --search 'Update from the original project needs attention in:title' --json number --jq '.[0].number')" ]; then echo "An issue is already open"; exit 0; fi
           gh issue create --title "Update from the original project needs attention" \
-            --body "The daily update could not be applied automatically. $(tail -n 3 /tmp/update.log)
+            --body "The daily update from the original project could not be applied automatically. $(tail -n 3 /tmp/update.log)
 
-          If it says there is a conflict, merge https://github.com/TymonDomanko/scout-inventory (main) into this repo by hand (GitHub's 'Sync fork' button does it). " || true
+          Your site keeps running the version it has now, so nothing is broken. To update by hand:
+          1. If this repository shows a 'Sync fork' button on its main page, press it and choose 'Update branch'.
+          2. Otherwise, on your computer: git remote add upstream https://github.com/TymonDomanko/scout-inventory.git, then git fetch upstream main, git merge upstream/main, fix any conflicts, and git push.
+          Once your repository has the latest main, this issue can be closed (the daily check opens a new one only if it fails again)."" || true
