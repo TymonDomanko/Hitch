@@ -29,6 +29,7 @@ Everything else is on the **[wiki](https://github.com/TymonDomanko/scout-invento
 - [Walkthrough](https://github.com/TymonDomanko/scout-inventory/wiki/Walkthrough): adding items, booking, checking out and returning.
 - [Usage guide](https://github.com/TymonDomanko/scout-inventory/wiki/Usage-guide) and [Feature reference](https://github.com/TymonDomanko/scout-inventory/wiki/Feature-reference): every feature.
 - [Email setup](https://github.com/TymonDomanko/scout-inventory/wiki/Email-setup): the daily summary and reminders through Google Workspace or Resend.
+- [Custom domain](https://github.com/TymonDomanko/scout-inventory/wiki/Custom-domain): use your own web address.
 - [Trailers and boats](https://github.com/TymonDomanko/scout-inventory/wiki/Trailers-and-boats), [Updates](https://github.com/TymonDomanko/scout-inventory/wiki/Updates) and [Troubleshooting](https://github.com/TymonDomanko/scout-inventory/wiki/Troubleshooting).
 
 ## Staying up to date

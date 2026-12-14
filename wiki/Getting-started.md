@@ -30,7 +30,7 @@ Open the address **straight away**: the first person to visit creates the group 
 ## 5. Optional extras
 - **Email summary and overdue reminders**: [Email setup](Email-setup). Needs a Google Workspace mailbox or a free Resend key.
 - **Install on phones:** open the site in the phone's browser and choose "Add to Home Screen".
-- **Your own domain:** Cloudflare dashboard → Workers → your worker → Settings → Domains.
+- **Your own web address:** [Custom domain](Custom-domain). Decide before printing QR labels, because they contain the address.
 - **Backups:** Settings → Export, now and then.
 
 ## Getting updates

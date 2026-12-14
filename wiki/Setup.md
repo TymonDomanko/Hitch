@@ -29,7 +29,7 @@ Wrangler prints the address, e.g. `https://scout-inventory.<subdomain>.workers.d
 In the repo, **Settings → Secrets and variables → Actions**, add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Create the token at Cloudflare → My Profile → API Tokens, using the "Edit Cloudflare Workers" template and adding **Account → D1 → Edit**.
 
 ## Custom domain
-Cloudflare dashboard → Workers → scout-inventory → Settings → Domains.
+See [Custom domain](Custom-domain) for the step-by-step guide.
 
 ## Running locally
 ```bash
