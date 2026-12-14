@@ -50,3 +50,15 @@ Dashboard alerts cover: booked soon, due back, overdue, booked soon but previous
 - **Viewers** get a read-only Home listing what is booked in the next two weeks.
 
 On a phone the menu sits along the bottom of the screen, and the calendar shows coloured bars (tap a day for details).
+
+## Reports (admins)
+**Reports** shows how much each item was used over the last 30 days to 12 months: bookings, how much of the stock was out, how often it came back late, problems, and a list of things that were never booked. **Download CSV** opens it in a spreadsheet.
+
+## Undo
+After cancelling a booking or deleting an item a short **Undo** button appears at the bottom of the screen. A cancelled booking can't be restored if someone else has since booked the same gear. A restored item gets its booking history back, but not its kit lines or "also book" links.
+
+## Unit history
+Open any numbered unit (a tent, trailer or boat) to see its **History**: every booking, problem and fix, and changes to its Rego number, VIN and dates.
+
+## First-time tour
+Every new user gets a short tour on their first visit, showing only what their role can do. Retake it from Settings.
