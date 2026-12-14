@@ -36,7 +36,7 @@ async function seedDemo(env) {
 }
 
 const json = (data, status = 200, headers = {}) =>
-  new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
+  new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...headers } });
 const fail = (error, status = 400) => json({ ok: false, error }, status);
 
 function cookieHeader(token, url, maxAge) {
@@ -97,6 +97,7 @@ async function applyOp(env, user, op, args, today) {
   if (isDemo(env) && op === 'replaceState') return fail(DEMO_BLOCKED + ' Use Reset demo in Settings.', 403);
   if (RANK[user.role] < RANK[OPS[op]]) return fail('Your role does not allow that.', 403);
   if (!Array.isArray(args) || args.length > 6) return fail('Bad request.');
+  if (op !== 'replaceState' && JSON.stringify(args).length > 100000) return fail('That is too much data for one change.');
   if (op === 'setResponsible') { // only a real leader or admin can be made responsible; use the name as stored
     const u = await env.DB.prepare('SELECT name,role FROM users WHERE lower(name)=lower(?)').bind(String(args[1] || '').trim()).first();
     if (!u || u.role === 'viewer') return fail('Choose a leader or admin.');
@@ -110,9 +111,9 @@ async function applyOp(env, user, op, args, today) {
     let res;
     if (op === 'replaceState') {
       const n = args[0];
-      if (!n || !Array.isArray(n.items) || !Array.isArray(n.bookings)) return fail('That is not a valid backup.');
+      if (!n || !Array.isArray(n.items) || !Array.isArray(n.bookings) || ![...n.items, ...n.bookings].every(x => x && typeof x === 'object' && !Array.isArray(x))) return fail('That is not a valid backup.');
       state.items = n.items; state.bookings = n.bookings;
-      state.patrols = Array.isArray(n.patrols) ? n.patrols : []; state.events = Array.isArray(n.events) ? n.events : []; state.log = Array.isArray(n.log) ? n.log.slice(0, 500) : [];
+      state.patrols = Array.isArray(n.patrols) ? n.patrols : []; state.events = Array.isArray(n.events) ? n.events : []; state.log = Array.isArray(n.log) ? n.log.slice(0, 500) : []; state.trimmed = Array.isArray(n.log) ? n.log.slice(500).filter(e => e && typeof e === 'object') : [];
       state.actor = user.name; res = { ok: true };
       state.log.unshift({ t: today, msg: 'Data replaced (import/reset)', who: user.name });
     } else {
@@ -121,15 +122,36 @@ async function applyOp(env, user, op, args, today) {
     }
     if (!res || !res.ok) return json(Object.assign({ ok: false }, res || {}), 200);
     delete state.actor; delete state.actorRole;
-    // keep the document small: forget returned/cancelled bookings older than two years
-    const cutoff = L.addDays(today, -730);
-    state.bookings = state.bookings.filter(b => !((b.status === 'returned' || b.status === 'cancelled') && b.end < cutoff));
+    // keep the document small: move returned/cancelled bookings older than two years (and log entries past 500) into the archive table
+    const cutoff = L.addDays(today, -730), isOld = b => (b.status === 'returned' || b.status === 'cancelled') && b.end < cutoff;
+    const toArchive = state.bookings.filter(isOld).map(b => ['booking', String(b.id), b.end, b]).concat((state.trimmed || []).map(e => ['log', null, String(e.t || today), e]));
+    state.bookings = state.bookings.filter(b => !isOld(b)); delete state.trimmed;
     const out = JSON.stringify(state);
     if (out.length > (isDemo(env) ? DEMO_MAX_JSON : MAX_JSON)) return fail(isDemo(env) ? 'The demo is full. Use Reset demo in Settings.' : 'The inventory data is too large. Remove old items or history.');
     const r = await env.DB.prepare('UPDATE state SET json=?, version=version+1 WHERE id=1 AND version=?').bind(out, row.version).run();
-    if (r.meta.changes === 1) return json(Object.assign({}, res, { ok: true, version: row.version + 1, state }));
+    if (r.meta.changes === 1) {
+      if (toArchive.length) await env.DB.batch(toArchive.map(([k, ref, day, d]) => env.DB.prepare('INSERT OR IGNORE INTO archive (kind,ref,day,data) VALUES (?,?,?,?)').bind(k, ref, day, JSON.stringify(d)))).catch(e => console.error('archive', e));
+      return json(Object.assign({}, res, { ok: true, version: row.version + 1, state }));
+    }
   }
   return fail('Busy – please try again.', 409);
+}
+
+
+/* ---------- automatic backups ---------- */
+async function gz(text) { return b64(new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer())); }
+async function gunzip(data) { const u = Uint8Array.from(atob(data), c => c.charCodeAt(0)); return await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text(); }
+const KEEP = { auto: 30, manual: 10, restore: 5 };
+async function takeBackup(env, kind, today) {
+  const row = await env.DB.prepare('SELECT json FROM state WHERE id=1').first();
+  const data = await gz(row.json);
+  await env.DB.prepare('INSERT INTO backups (taken,kind,bytes,data) VALUES (?,?,?,?)').bind(today, kind, row.json.length, data).run();
+  await env.DB.prepare('DELETE FROM backups WHERE kind=? AND id NOT IN (SELECT id FROM backups WHERE kind=? ORDER BY id DESC LIMIT ?)').bind(kind, kind, KEEP[kind]).run();
+}
+async function runBackup(env) {
+  const cfg = await getDigest(env), today = localToday(cfg.tz);
+  if (await env.DB.prepare("SELECT 1 FROM backups WHERE kind='auto' AND taken=?").bind(today).first()) return;
+  await takeBackup(env, 'auto', today);
 }
 
 /* ---------- email digest (daily cron; sent through Resend) ---------- */
@@ -280,6 +302,23 @@ async function admin(env, user, body, url) {
       const invites = (await env.DB.prepare('SELECT id,role,expires,created_by,multi,max_uses,uses FROM invites WHERE expires>? ORDER BY id').bind(Math.floor(Date.now() / 1000)).all()).results;
       return json({ ok: true, users, invites });
     }
+    case 'backupList': return json({ ok: true, backups: (await env.DB.prepare('SELECT id,taken,kind,bytes,length(data) size FROM backups ORDER BY id DESC').all()).results });
+    case 'backupNow': await takeBackup(env, 'manual', localToday((await getDigest(env)).tz)); return json({ ok: true });
+    case 'backupGet': {
+      const b = await env.DB.prepare('SELECT taken,data FROM backups WHERE id=?').bind(id).first();
+      if (!b) return fail('No such backup.');
+      return json({ ok: true, taken: b.taken, state: JSON.parse(await gunzip(b.data)) });
+    }
+    case 'backupRestore': {
+      const b = await env.DB.prepare('SELECT data FROM backups WHERE id=?').bind(id).first();
+      if (!b) return fail('No such backup.');
+      const text = await gunzip(b.data), st = JSON.parse(text);
+      if (!st || !Array.isArray(st.items) || !Array.isArray(st.bookings)) return fail('That backup is damaged.');
+      await takeBackup(env, 'restore', localToday((await getDigest(env)).tz));
+      st.log = Array.isArray(st.log) ? st.log : []; st.log.unshift({ t: localToday((await getDigest(env)).tz), msg: 'Restored from a backup', who: user.name });
+      await env.DB.prepare('UPDATE state SET json=?, version=version+1 WHERE id=1').bind(JSON.stringify(st)).run();
+      return json({ ok: true });
+    }
     case 'invite': {
       if (!(body.role in RANK)) return fail('Bad role.');
       const multi = body.multi === true, days = Math.min(30, Math.max(1, parseInt(body.days, 10) || 7)), max = multi ? Math.min(200, Math.max(2, parseInt(body.max, 10) || 25)) : 1;
@@ -349,7 +388,7 @@ async function icalResponse(env, token) {
   const state = JSON.parse((await env.DB.prepare('SELECT json FROM state WHERE id=1').first()).json); L.migrateBundles(state);
   const cfg = await getDigest(env), cats = JSON.parse(f.cats || '[]');
   const body = L.icalFeed(state, { cats, today: localToday(cfg.tz), groupName: await group(env), label: f.label, stamp: new Date().toISOString().replace(/[-:]|\.\d+/g, '') });
-  return new Response(body, { headers: { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'private, max-age=300', 'content-disposition': 'inline; filename="hitch.ics"' } });
+  return new Response(body, { headers: { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'private, max-age=300', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex', 'content-disposition': 'inline; filename="hitch.ics"' } });
 }
 async function feeds(env, user, body) {
   if (body.action === 'list') return json({ ok: true, feeds: (await env.DB.prepare('SELECT token,label,cats,created FROM feeds WHERE user_id=? ORDER BY created DESC').bind(user.id).all()).results.map(f => ({ token: f.token, label: f.label, cats: JSON.parse(f.cats || '[]'), created: f.created })) });
@@ -460,6 +499,11 @@ async function handle(req, env) {
   }
   if (path === '/api/op' && req.method === 'POST' && !user.email) return fail('Add your email address first (you will be asked when the page reloads).', 403);
   if (path === '/api/op' && req.method === 'POST') return applyOp(env, user, body.op, body.args, body.today);
+  if (path === '/api/archive' && req.method === 'POST') {
+    const kind = body.kind === 'log' ? 'log' : 'booking', q = String(body.q || '').trim().toLowerCase().slice(0, 60);
+    const rows = (await env.DB.prepare('SELECT id,day,data FROM archive WHERE kind=? AND lower(data) LIKE ? ORDER BY day DESC, id DESC LIMIT 200').bind(kind, '%' + q.replace(/[%_\\]/g, '') + '%').all()).results;
+    return json({ ok: true, kind, rows: rows.map(r => ({ id: r.id, day: r.day, data: JSON.parse(r.data) })) });
+  }
   if (path === '/api/password' && req.method === 'POST') {
     if (isDemo(env)) return fail(DEMO_BLOCKED, 403);
     const u = await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(user.id).first();
@@ -487,5 +531,5 @@ export default {
   },
   async scheduled(event, env, ctx) {
     if (isDemo(env)) { ctx.waitUntil(seedDemo(env).catch(e => console.error('demo reset', e))); return; } // the demo never sends mail
-    ctx.waitUntil(runDigest(env, false).catch(e => console.error('digest', e)).then(() => runOverdue(env)).catch(e => console.error('overdue', e)).then(() => runStart(env)).catch(e => console.error('start', e)).then(() => runExpiry(env)).catch(e => console.error('expiry', e))); },
+    ctx.waitUntil(runBackup(env).catch(e => console.error('backup', e)).then(() => runDigest(env, false)).catch(e => console.error('digest', e)).then(() => runOverdue(env)).catch(e => console.error('overdue', e)).then(() => runStart(env)).catch(e => console.error('start', e)).then(() => runExpiry(env)).catch(e => console.error('expiry', e))); },
 };
