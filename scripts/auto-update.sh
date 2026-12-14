@@ -19,7 +19,7 @@ mkdir -p .git/info; grep -q '^wrangler.toml' .git/info/attributes 2>/dev/null ||
 if git merge-base HEAD "$TIP" > /dev/null 2>&1; then
   if ! git merge --no-commit --no-ff "$TIP" > /dev/null 2>&1; then
     git merge --abort 2>/dev/null
-    echo "The update conflicts with changes made in this copy. Merge $UP ($BR) by hand."; exit 2
+    echo "The update conflicts with changes made in this copy, so nothing was changed. Merge $UP ($BR) by hand (Sync fork if your repository has that button, otherwise git fetch and git merge)."; exit 2
   fi
   git checkout HEAD -- .github 2>/dev/null; git clean -fdq .github 2>/dev/null
   git diff --cached --quiet && ! git rev-parse -q --verify MERGE_HEAD > /dev/null && { echo "Already up to date."; exit 0; }
