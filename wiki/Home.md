@@ -1,8 +1,10 @@
-# Scout Inventory
+# Hitch
+
+**Hitch: gear management for scout groups.**
 
 A shared inventory, booking and maintenance tracker for a scout group. It runs on Cloudflare's free tier (one Worker plus one D1 database), so there is no server to look after and the running cost is $0.
 
-[![Try the demo](https://raw.githubusercontent.com/TymonDomanko/scout-inventory/main/docs/try-demo.svg)](https://scout-inventory-demo.tdomanko.workers.dev)
+[![Try the demo](https://raw.githubusercontent.com/TymonDomanko/hitch/main/docs/try-demo.svg)](https://hitch-demo.tdomanko.workers.dev)
 
 A pretend group you can sign into as admin, leader or viewer. It resets every night.
 
@@ -12,7 +14,9 @@ A pretend group you can sign into as admin, leader or viewer. It resets every ni
 - **[Email setup](Email-setup)**: sending the email summary and overdue reminders through Google Workspace or Resend.
 - **[Walkthrough](Walkthrough)**: adding items, booking, checking out and returning, step by step.
 - **[Usage guide](Usage-guide)**: day-to-day use for leaders, admins and viewers.
+- **[Feature reference](Feature-reference)**: detailed notes on each feature.
 - **[Trailers and boats](Trailers-and-boats)**: numbered units, registration and insurance dates, drivers and skippers.
+- **[Custom domain](Custom-domain)**: use your own web address instead of `workers.dev`.
 - **[Updates](Updates)**: how your copy stays up to date, and how to turn it off.
 - **[Troubleshooting](Troubleshooting)**
 

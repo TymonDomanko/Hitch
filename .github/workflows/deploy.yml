@@ -16,7 +16,7 @@ jobs:
         run: bash test/auto-update.test.sh
       - name: API end-to-end test
         run: |
-          npx wrangler d1 migrations apply scout-inventory --local
+          npx wrangler d1 migrations apply hitch --local
           npx wrangler dev --port 8787 > dev.log 2>&1 &
           for i in $(seq 1 60); do curl -s localhost:8787/api/me > /dev/null && break; sleep 1; done
           node test/api.e2e.js
@@ -44,7 +44,7 @@ jobs:
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "No CLOUDFLARE_API_TOKEN secret set - skipping deploy"; exit 0; fi
           npm run deploy
       - name: Deploy the public demo (its own worker and database; a failure here doesn't block the main site)
-        if: github.repository == 'TymonDomanko/scout-inventory'
+        if: github.repository == 'TymonDomanko/hitch'
         continue-on-error: true
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "No CLOUDFLARE_API_TOKEN secret set - skipping demo deploy"; exit 0; fi

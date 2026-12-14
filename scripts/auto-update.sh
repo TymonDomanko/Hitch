@@ -2,7 +2,7 @@
 # Pulls the latest released code (the upstream "main" branch) into this copy of the app and pushes it.
 # Exit codes: 0 updated or already up to date, 2 needs a person (conflict), 3 could not reach upstream, 4 could not push.
 set -u
-UP="${UPSTREAM_URL:-https://github.com/TymonDomanko/scout-inventory.git}"
+UP="${UPSTREAM_URL:-https://github.com/TymonDomanko/hitch.git}"
 BR="${UPSTREAM_BRANCH:-main}"
 git config user.name "${GIT_AUTHOR_NAME:-github-actions[bot]}"
 git config user.email "${GIT_AUTHOR_EMAIL:-41898282+github-actions[bot]@users.noreply.github.com}"
@@ -19,7 +19,7 @@ mkdir -p .git/info; grep -q '^wrangler.toml' .git/info/attributes 2>/dev/null ||
 if git merge-base HEAD "$TIP" > /dev/null 2>&1; then
   if ! git merge --no-commit --no-ff "$TIP" > /dev/null 2>&1; then
     git merge --abort 2>/dev/null
-    echo "The update conflicts with changes made in this copy. Merge $UP ($BR) by hand."; exit 2
+    echo "The update conflicts with changes made in this copy, so nothing was changed. Merge $UP ($BR) by hand (Sync fork if your repository has that button, otherwise git fetch and git merge)."; exit 2
   fi
   git checkout HEAD -- .github 2>/dev/null; git clean -fdq .github 2>/dev/null
   git diff --cached --quiet && ! git rev-parse -q --verify MERGE_HEAD > /dev/null && { echo "Already up to date."; exit 0; }
