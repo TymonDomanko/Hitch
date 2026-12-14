@@ -43,8 +43,20 @@
     }
     return max;
   }
+  // Numbered units (trailers, boats…) with a dated requirement (registration, insurance…) that runs out before `end` can't be used for a booking ending then.
+  // Units that already have a problem reported are counted once, as out of service.
+  function datesBlocked(item, end) {
+    if (!item.tracked || !(item.requirements || []).length || !end) return 0;
+    const bad = new Set((item.issues || []).filter(i => !i.resolved && i.unit).map(i => i.unit)); let n = 0;
+    for (let u = 1; u <= item.total; u++) {
+      if (bad.has(u)) continue;
+      const dt = ((item.units || {})[u] || {}).dates || {};
+      if ((item.requirements || []).some(r => dt[r] && dt[r] < end)) n++;
+    }
+    return n;
+  }
   function available(item, bookings, start, end, today, excludeId) {
-    return item.total - oos(item) - peak(item.id, bookings, start, end, today, excludeId);
+    return item.total - oos(item) - datesBlocked(item, end) - peak(item.id, bookings, start, end, today, excludeId);
   }
   function stock(item, bookings, today) {
     const out = bookings.filter(b => b.itemId === item.id && b.status === 'out')
@@ -127,6 +139,22 @@
       if (lv.needAction > 0) res.push({ level: 'info', type: 'stateAction', itemId: it.id, title: `${lv.needAction}× ${it.name} in store need action`,
         detail: `${it.returnStates.filter(n => !readyOf(it).includes(n) && lv.counts[n]).map(n => `${lv.counts[n]} ${n}`).join(', ')} – use "Change state" when done` });
     }
+    // Registration, insurance etc. running out on numbered units (trailers, boats…)
+    { const w = expiryWarn(state);
+      for (const it of state.items) {
+        if (!it.tracked || !(it.requirements || []).length) continue;
+        for (let n = 1; n <= it.total; n++) {
+          const u = (it.units || {})[n] || {};
+          for (const r of it.requirements) {
+            const date = (u.dates || {})[r]; if (!date) continue;
+            const d = diffDays(today, date); if (d > w.early) continue;
+            res.push({ level: d <= 7 ? 'danger' : d <= w.late ? 'warn' : 'info', type: 'expiry', itemId: it.id,
+              title: `${unitName(it, n)}: ${r} ${d < 0 ? 'expired ' + (-d) + ' day' + (d === -1 ? '' : 's') + ' ago' : d === 0 ? 'expires today' : 'expires in ' + d + ' day' + (d === 1 ? '' : 's')}`,
+              detail: `${date}${u.reg ? ' · ' + u.reg : ''}${d < 0 ? ' – this unit can\'t be booked until it is renewed' : ''}` });
+          }
+        }
+      }
+    }
     // Items with states can be booked up to everything that exists, but warn when too few are READY for a booking coming up:
     // 2 weeks out it's a heads-up, a week out it needs action. Earlier bookings are counted first (running total).
     for (const it of state.items) {
@@ -180,7 +208,7 @@
     const rows = state.bookings.filter(b => b.status === 'out' && b.end < today && (!reminded[b.id] || diffDays(reminded[b.id], today) >= every)).map(b => {
       const it = state.items.find(i => i.id === b.itemId); if (!it) return null;
       const left = b.qty - (b.returned || 0), late = diffDays(b.end, today);
-      return { id: b.id, by: b.createdBy || '', line: `${left}× ${it.name} – ${b.borrower}${b.purpose ? ' (' + b.purpose + ')' : ''} – due back ${b.end}, ${late} day${late === 1 ? '' : 's'} late` };
+      return { id: b.id, by: b.createdBy || '', line: `${left}× ${it.name} – ${b.borrower}${b.purpose ? ' (' + b.purpose + ')' : ''}${b.driver ? ' – ' + DRIVER.toLowerCase() + ' ' + b.driver : ''} – due back ${b.end}, ${late} day${late === 1 ? '' : 's'} late` };
     }).filter(Boolean);
     if (!rows.length) return null;
     const name = groupName || 'Scout inventory';
@@ -262,7 +290,8 @@
     Object.assign(it, { name, code: (data.code || '').trim(), category: (data.category || '').trim(),
       location: (data.location || '').trim(), total, minLevel: parseInt(data.minLevel, 10) || 0,
       checklist: (data.checklist || '').trim(), checklistRequired: required, tracked: data.tracked === true || data.tracked === 'on', returnStates: parseStates(data.returnStates), notes: (data.notes || '').trim(),
-      purchased: bought, value: val === null ? null : Math.round(val * 100) / 100 });
+      purchased: bought, value: val === null ? null : Math.round(val * 100) / 100,
+      requirements: data.tracked === true || data.tracked === 'on' ? parseStates(data.requirements).slice(0, 6) : [], needsDriver: data.needsDriver === true || data.needsDriver === 'on' });
     { const names = it.returnStates || [], want = parseStates(data.readyStates).map(x => names.find(n => n.toLowerCase() === x.toLowerCase())).filter(Boolean); // blank = every state is ready
       it.readyStates = want.length >= names.length ? [] : want; }
     if (data.bundle) { it.bundle = String(data.bundle).trim().replace(/\s+/g, ' ').slice(0, 40); migrateBundles(s); } // old-style input
@@ -322,6 +351,8 @@
       if (!borrower) return { ok: false, error: 'That patrol or event no longer exists.' };
     }
     if (!borrower) return { ok: false, error: 'Who is borrowing it?' };
+    const driver = String(d.driver || '').trim().slice(0, 60);
+    if (it.needsDriver && !driver) return { ok: false, error: `${it.name} needs a named ${DRIVER.toLowerCase()}.` };
     const av = available(it, s.bookings, d.start, d.end, today);
     if (qty > av) return { ok: false, error: `Only ${Math.max(av, 0)} of ${it.name} available for those dates.` };
     if (d.checkOut) { // book and hand over in one go
@@ -332,6 +363,7 @@
     }
     const b = { id: uid(), itemId: it.id, qty, start: d.start, end: d.end, borrower, assign,
       purpose: (d.purpose || '').trim(), status: 'booked', returned: 0, created: today, createdBy: s.actor || '' };
+    if (it.needsDriver) b.driver = driver;
     s.bookings.push(b);
     log(s, `Booked ${qty}× ${it.name} for ${b.borrower} (${b.start} → ${b.end})`, today);
     if (d.checkOut) { const r = checkOut(s, b.id, d.states || null, today); if (!r.ok) { s.bookings.pop(); return r; } }
@@ -529,7 +561,7 @@
     const plan = planLines(s, d.lines); if (!plan.ok) return plan;
     const { explicit, extra } = plan, all = explicit.concat(extra);
     for (const e of extra) e.states = (d.extraStates || {})[e.root.itemId + '>' + e.itemId];
-    const make = (st, l) => createBookingRaw(st, { itemId: l.itemId, qty: l.qty, states: l.states, start: d.start, end: d.end, borrower: d.borrower, assign: d.assign, purpose: d.purpose, checkOut: d.checkOut }, today);
+    const make = (st, l) => createBookingRaw(st, { itemId: l.itemId, qty: l.qty, states: l.states, start: d.start, end: d.end, borrower: d.borrower, assign: d.assign, purpose: d.purpose, driver: d.driver, checkOut: d.checkOut }, today);
     const trial = JSON.parse(JSON.stringify(s));
     for (const l of all) {
       const r = make(trial, l);
@@ -596,7 +628,8 @@
         }
         if (!borrower) return { ok: false, error: 'Who is borrowing it?' };
       }
-      const purpose = (d.purpose || '').trim();
+      const purpose = (d.purpose || '').trim(), driver = String(d.driver == null ? '' : d.driver).trim().slice(0, 60);
+      for (const x of group) { const xi = st.items.find(i => i.id === x.itemId); if (xi && xi.needsDriver && !driver && d.driver !== undefined) return { ok: false, error: `${xi.name} needs a named ${DRIVER.toLowerCase()}.` }; }
       for (const x of group) {
         const it = st.items.find(i => i.id === x.itemId), need = x.status === 'out' ? x.qty - (x.returned || 0) : root * (x.ratio || 1);
         const av = available(it, st.bookings, x.status === 'out' ? x.start : start, end, today, x.id);
@@ -604,6 +637,7 @@
       }
       for (const x of group) {
         x.end = end; x.purpose = purpose;
+        { const xi = st.items.find(i => i.id === x.itemId); if (xi && xi.needsDriver && d.driver !== undefined) x.driver = driver; }
         if (x.status === 'booked' && !out) { x.start = start; x.qty = root * (x.ratio || 1); x.borrower = borrower; x.assign = assign; }
       }
       log(st, `Edited booking for ${b.borrower}${group.length > 1 ? ` (${group.length} bundled items)` : ''} (${b.start} → ${b.end})`, today);
@@ -710,6 +744,32 @@
   }
   /* ---------- individually tracked units: "Bell tent #3" has its own QR code, issues and holder ---------- */
   const unitName = (it, n) => `${it.name} #${n}`;
+  const DRIVER = 'Driver / skipper';
+  // A unit's dated requirements that run out before `by` (e.g. registration 2027-03-01).
+  const expiredReqs = (it, n, by) => { const dt = ((it.units || {})[n] || {}).dates || {}; return (it.requirements || []).filter(r => dt[r] && dt[r] < by).map(r => ({ name: r, date: dt[r] })); };
+  // Details and dates for one numbered unit: registration/ID, serial, notes, and a date for each of the item's dated requirements.
+  function saveUnit(s, itemId, n, d, today) {
+    const it = s.items.find(i => i.id === itemId); n = parseInt(n, 10);
+    if (!unitOk(it, n)) return { ok: false, error: 'That item is not tracked one by one, or that number does not exist.' };
+    d = d || {}; const dates = {};
+    for (const r of it.requirements || []) {
+      const v = String((d.dates || {})[r] || '').trim();
+      if (v && !/^\d{4}-\d\d-\d\d$/.test(v)) return { ok: false, error: `${r}: enter a date.` };
+      if (v) dates[r] = v;
+    }
+    it.units = it.units || {};
+    it.units[n] = { reg: String(d.reg || '').trim().slice(0, 40), serial: String(d.serial || '').trim().slice(0, 40), note: String(d.note || '').trim().slice(0, 200), dates };
+    log(s, `Updated details for ${unitName(it, n)}`, today); return { ok: true };
+  }
+  // How far ahead to warn about dates running out: heads-up from `early` days, urgent from `late` days (and always in the last 7).
+  const expiryWarn = s => { const w = (s.settings && s.settings.expiryWarn) || {}, early = parseInt(w.early, 10) || 60, late = Math.min(parseInt(w.late, 10) || 30, early); return { early, late }; };
+  function setExpiryWarn(s, early, late, today) {
+    early = parseInt(early, 10); late = parseInt(late, 10);
+    if (!(early >= 1 && early <= 365) || !(late >= 1 && late <= 365)) return { ok: false, error: 'Enter whole numbers of days between 1 and 365.' };
+    if (late > early) return { ok: false, error: 'The "urgent" days can\'t be more than the heads-up days.' };
+    s.settings = s.settings || {}; s.settings.expiryWarn = { early, late };
+    log(s, `Expiry warnings set: heads-up ${early} days, urgent ${late} days`, today); return { ok: true };
+  }
   const unitOk = (it, n) => it && it.tracked && Number.isInteger(n) && n >= 1 && n <= it.total;
   function unitInfo(s, it, n) {
     const held = s.bookings.find(b => b.itemId === it.id && b.status === 'out' && (b.units || []).includes(n));
@@ -733,6 +793,7 @@
     if (!unitOk(it, n)) return { ok: false, error: 'That item is not tracked one by one, or that number does not exist.' };
     const info = unitInfo(s, it, n);
     if (info.issues.length) return { ok: false, error: `${unitName(it, n)} is out of service: ${info.issues[0].note || 'problem reported'}.` };
+    { const ex = expiredReqs(it, n, b.end < today ? today : b.end); if (ex.length) return { ok: false, error: `${unitName(it, n)}: ${ex[0].name} ${ex[0].date < today ? 'expired' : 'runs out'} on ${ex[0].date}, so it can't be used for this booking.` }; }
     if (info.held) return { ok: false, error: `${unitName(it, n)} is already out with ${info.held.borrower}.` };
     if ((b.units || []).includes(n)) return { ok: false, error: `${unitName(it, n)} is already on this booking.` };
     if ((b.units || []).length >= b.qty) return { ok: false, error: `All ${b.qty} units for ${b.borrower} are already scanned.` };
@@ -766,7 +827,7 @@
     log(s, `Maintenance done: ${it.name} – ${t.name}`, today); return { ok: true };
   }
 
-  const api = { itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, parseStates, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, companions, maxBookable, checklistLines, FAR, toISO, parse, addDays, diffDays, uid, newState, oos, holding, peak, available, stock,
+  const api = { saveUnit, setExpiryWarn, expiryWarn, expiredReqs, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, parseStates, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, companions, maxBookable, checklistLines, FAR, toISO, parse, addDays, diffDays, uid, newState, oos, holding, peak, available, stock,
     overdueReminder, taskDue, maintenanceList, alerts, saveItem, deleteItem, createBooking, createBookings, cancelBooking, editBooking, checkOut, checkOutMany, returnMany,
     returnBooking, reportIssue, resolveIssue, addTask, deleteTask, completeTask,
     savePatrol, deletePatrol, saveEvent, deleteEvent, saveEventPatrol, deleteEventPatrol, moveEventReturn, labelFor, membersFor, parseMembers };

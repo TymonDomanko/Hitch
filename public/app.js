@@ -217,7 +217,7 @@
     const edt = canEdit(b) ? `<button class="sm" data-act="editbooking" data-id="${b.id}">✎ Edit</button>` : '';
     return `<div class="card row"><div class="sp"><b>${b.qty}× ${esc(it.name)}</b> ${bookingStatus(b)}${b.status === 'out' && b.returned ? ` <span class="tag amb">${left} still out</span>` : ''}
       <div class="small muted">${esc(b.borrower)}${b.purpose ? ' · ' + esc(b.purpose) : ''} · ${fd(b.start)} → ${fd(b.end)}</div>
-      ${b.createdBy ? `<div class="small muted">👤 Responsible: ${esc(b.createdBy)}${canEdit(b) ? ` · <a href="#" data-act="handover" data-id="${b.id}">hand over</a>` : ''}</div>` : ''}${members(b)}${partners(b)}${checkSummary(b)}${stateSummary(b)}</div>${edt}${btns}</div>`;
+      ${b.driver ? `<div class="small muted">🚗 ${esc(L.DRIVER)}: ${esc(b.driver)}</div>` : ''}${b.createdBy ? `<div class="small muted">👤 Responsible: ${esc(b.createdBy)}${canEdit(b) ? ` · <a href="#" data-act="handover" data-id="${b.id}">hand over</a>` : ''}</div>` : ''}${members(b)}${partners(b)}${checkSummary(b)}${stateSummary(b)}</div>${edt}${btns}</div>`;
   }
   function bookings() {
     const t = todayStr();
@@ -304,6 +304,13 @@
   }
   // Admins can edit any booking; everyone else only the ones they made.
   const canEdit = b => (b.status === 'booked' || b.status === 'out') && me && (me.role === 'admin' || (me.role === 'leader' && !!b.createdBy && b.createdBy === me.name));
+  // Driver / skipper: asked for (and required) only when a booked item, or one it brings along, needs one.
+  const drivers = () => [...new Set(S.bookings.map(b => b.driver).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const driverBox = v => `<div id="drv-box" hidden><label>${esc(L.DRIVER)} <span class="muted small" id="drv-for"></span></label><input name="driver" id="drv-in" list="drvlist" value="${esc(v || '')}" maxlength="60" placeholder="Who is driving or skippering?" autocomplete="off"><datalist id="drvlist">${drivers().map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>`;
+  function showDriver(items) {
+    const box = $('#drv-box'); if (!box) return; const need = items.filter(i => i.needsDriver);
+    box.hidden = !need.length; $('#drv-in').required = need.length > 0; $('#drv-for').textContent = need.length ? '(required for ' + need.map(i => i.name).join(', ') + ')' : '';
+  }
   function bookingForm(pre, edit) {
     pre = pre || {};
     const out = !!edit && edit.status === 'out'; // already collected: only the return date and purpose can change
@@ -317,6 +324,7 @@
       <label>Quantity</label><input type="number" name="qty" id="bk-qty" min="1" value="${edit ? edit.qty : 1}" ${out ? 'disabled' : ''} style="max-width:140px">
       <div id="as-box" ${out ? 'hidden' : ''}>${assignHtml()}</div>
       <label>Purpose (optional)</label><input name="purpose" value="${esc(edit ? edit.purpose : '')}" placeholder="e.g. Summer camp">
+      ${driverBox(edit ? edit.driver : '')}
       ${edit ? '' : `<label style="display:flex;gap:.5rem;align-items:center;color:inherit;font-size:.95rem;margin-top:.7rem"><input type="checkbox" name="co"> <b style="white-space:nowrap">Check out now</b> <span class="muted small">(they're taking it away today – skips the separate check-out step)</span></label>`}
       <div id="co-states"></div>
       <div id="bk-av" class="small" style="margin-top:.5rem"></div><div class="err"></div>
@@ -324,7 +332,7 @@
       async d => {
         if (edit) {
           const a = out ? { ok: true, assign: edit.assign } : await resolveAssign(d); if (!a.ok) return a;
-          const r = await call('editBooking', edit.id, { start: d.start, end: d.end, qty: d.qty, borrower: d.borrower, assign: a.assign, purpose: d.purpose });
+          const r = await call('editBooking', edit.id, { start: d.start, end: d.end, qty: d.qty, borrower: d.borrower, assign: a.assign, purpose: d.purpose, driver: d.driver });
           if (r.ok) toast('Booking updated'); return r;
         }
         const a = await resolveAssign(d); if (!a.ok) return a;
@@ -333,6 +341,7 @@
     bindAssign(); bindCheckoutNow();
     const upd = () => {
       const it = item($('#bk-item').value), s = $('#bk-start').value, e = $('#bk-end').value;
+      { const grp = edit && edit.bundleGroup ? S.bookings.filter(x => x.bundleGroup === edit.bundleGroup).map(x => item(x.itemId)) : it ? [it].concat(L.needsOf(S, it).map(x => x.item)) : []; showDriver(grp.filter(Boolean)); }
       if (!it || !s || !e || e < s) { $('#bk-av').textContent = ''; return; }
       const excl = {}; if (edit) S.bookings.filter(x => edit.bundleGroup ? x.bundleGroup === edit.bundleGroup : x.id === edit.id).forEach(x => { excl[x.itemId] = x.id; });
       const mb = L.maxBookable(S, it, s, e, todayStr(), excl), av = mb.max, parts = mb.parts;
@@ -366,6 +375,7 @@
         <div class="small muted" id="mb-kitnote" style="margin-top:.3rem">${esc(S.kits[0].note || '')}</div>
         <div class="row" style="margin-top:.4rem"><span class="small sp">How many patrols / groups?</span><input type="number" id="mb-kitn" min="1" max="50" value="${kitMult(pre)}" style="width:70px"></div>
         <div class="small muted">Quantities are suggestions – change any of them below. Press again to add another kit.</div></div>` : ''}
+      ${driverBox('')}
       <h3>Items</h3><input id="mb-q" type="search" placeholder="Filter items…" style="margin-bottom:.4rem">
       <div id="mb-items" style="max-height:38vh;overflow:auto">${S.items.slice().sort((a, b) => a.name.localeCompare(b.name)).map(i => `<div class="card row mbrow" style="margin:.25rem 0;padding:.35rem .6rem" data-n="${esc((i.name + ' ' + i.code + ' ' + i.category).toLowerCase())}"><div class="sp"><b>${esc(i.name)}</b>${i.code ? ` <span class="tag">${esc(i.code)}</span>` : ''}${alsoTag(i)} <span class="small" data-av="${i.id}"></span></div><input type="number" name="q_${i.id}" min="0" value="0" style="width:80px">${hasStates(i) ? `<div data-mbs="${i.id}" hidden style="flex-basis:100%">${stateRowHtml(i, 'ms_' + i.id + '_', 'mb_' + i.id, 0, L.readyOf(i))}</div>` : ''}</div>`).join('')}</div>
       <div id="mb-extra"></div>
@@ -375,7 +385,7 @@
         const lines = Object.keys(d).filter(k => k.startsWith('q_') && parseInt(d[k], 10) > 0).map(k => { const it = item(k.slice(2)); return { itemId: k.slice(2), qty: parseInt(d[k], 10), states: d.co === 'on' && hasStates(it) ? readStates(it, d, `ms_${it.id}_`, L.readyOf(it)) : undefined }; });
         if (!lines.length) return { ok: false, error: 'Enter a quantity for at least one item.' };
         const a = await resolveAssign(d); if (!a.ok) return a;
-        const r = await call('createBookings', { assign: a.assign, borrower: d.borrower, start: d.start, end: d.end, purpose: d.purpose, lines, checkOut: d.co === 'on', extraStates: d.co === 'on' ? extraStatesFor(lines.slice().sort((x, y) => x.itemId.localeCompare(y.itemId)), d) : undefined });
+        const r = await call('createBookings', { assign: a.assign, borrower: d.borrower, start: d.start, end: d.end, purpose: d.purpose, driver: d.driver, lines, checkOut: d.co === 'on', extraStates: d.co === 'on' ? extraStatesFor(lines.slice().sort((x, y) => x.itemId.localeCompare(y.itemId)), d) : undefined });
         if (r.ok) toast(`${d.co === 'on' ? 'Booked and checked out' : 'Booked'} ${r.count} item${r.count === 1 ? '' : 's'}${r.count > lines.length ? ' (incl. bundled items)' : ''}`); return r;
       });
     bindAssign(); bindCheckoutNow();
@@ -402,6 +412,7 @@
         const html = lines.length ? extraStateBlocks(lines) : '', sig = html.replace(/value="\d+"/g, m => m);
         if (box.dataset.sig !== sig) { box.innerHTML = html; box.dataset.sig = sig; box.dispatchEvent(new Event('input', { bubbles: true })); }
       }
+      showDriver([...new Set(S.items.filter(i => (parseInt(($(`#dlg [name="q_${i.id}"]`) || {}).value, 10) || 0) > 0).flatMap(i => [i].concat(L.needsOf(S, i).map(x => x.item))))]);
       document.dispatchEvent(new Event('input'));
       $('#mb-sum').textContent = n ? `${n} item type${n === 1 ? '' : 's'}, ${u} unit${u === 1 ? '' : 's'} selected` : 'Nothing selected yet.';
     };
@@ -670,6 +681,9 @@
       <div class="two"><div><label>Code (optional)</label><input name="code" value="${esc(i.code)}" placeholder="e.g. TNT-01"></div>
       <div><label>Quantity owned</label><input type="number" name="total" min="1" value="${i.total || 1}"></div></div>
       <label style="display:flex;gap:.5rem;align-items:center;color:inherit;font-size:.95rem"><input type="checkbox" name="tracked" ${i.tracked ? 'checked' : ''}> <b>Track each one individually</b> <span class="muted small">(numbered #1, #2… each with its own QR code – e.g. bell tents)</span></label>
+      <label>Dated requirements for each one (optional, numbered items only)</label><input name="requirements" value="${esc((i.requirements || []).join(', '))}" placeholder="e.g. Registration, Insurance, Roadworthy">
+      <div class="small muted">Each numbered unit gets its own date for each. A unit whose date runs out before a booking ends can't be booked.</div>
+      <label style="display:flex;gap:.5rem;align-items:center;color:inherit;font-size:.95rem;margin-top:.7rem"><input type="checkbox" name="needsDriver" ${i.needsDriver ? 'checked' : ''}> <b>Needs a named driver / skipper</b> <span class="muted small">(e.g. trailers and boats – every booking must say who)</span></label>
       <div class="two"><div><label>Purchase date (optional)</label><input type="date" name="purchased" value="${esc(i.purchased || '')}"></div>
       <div><label>Value of each one, $ (optional)</label><input name="value" inputmode="decimal" value="${i.value == null ? '' : i.value}" placeholder="e.g. 120.00"></div></div>
       <div class="two"><div><label>Category</label><input name="category" value="${esc(i.category)}" placeholder="Camping, Cooking…" list="catlist"><datalist id="catlist">${categories().map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
@@ -718,11 +732,29 @@
       ${maintBlock(i)}<div class="row" style="margin-top:1rem"><span class="sp"></span><button data-close>Close</button></div>`);
   }
   /* ---------- individually tracked units + QR codes ---------- */
+  // Registration / ID shown next to a unit's number, and a tag when a dated requirement has run out or is close.
+  const unitSub = (i, n) => { const u = (i.units || {})[n]; return u && u.reg ? ` <span class="muted small">${esc(u.reg)}</span>` : ''; };
+  function expTag(i, n) {
+    const w = L.expiryWarn(S), dt = ((i.units || {})[n] || {}).dates || {}, t = todayStr();
+    const bad = (i.requirements || []).filter(r => dt[r]).map(r => ({ r, d: L.diffDays(t, dt[r]) })).sort((a, b) => a.d - b.d)[0];
+    if (!bad || bad.d > w.early) return '';
+    return `<span class="tag ${bad.d <= 7 ? 'red' : 'amb'}">${bad.d < 0 ? '⛔ ' + esc(bad.r) + ' expired' : '⚠ ' + esc(bad.r) + ' in ' + bad.d + 'd'}</span>`;
+  }
+  function unitDetailsForm(itemId, n) {
+    const it = item(itemId), u = (it.units || {})[n] || {}, dt = u.dates || {};
+    dialog(`<h2>${esc(L.unitName(it, n))} – details</h2><form><div class="two"><div><label style="margin-top:0">Registration / ID</label><input name="reg" value="${esc(u.reg || '')}" maxlength="40" placeholder="e.g. plate or hull number"></div>
+      <div><label style="margin-top:0">Serial / VIN</label><input name="serial" value="${esc(u.serial || '')}" maxlength="40"></div></div>
+      ${(it.requirements || []).map((r, k) => `<label>${esc(r)} runs out on</label><input type="date" name="d_${k}" value="${esc(dt[r] || '')}">`).join('')}
+      ${(it.requirements || []).length ? '<div class="small muted">Leave a date empty if it doesn\'t apply. Once a date has passed this unit can\'t be booked until you renew it here.</div>' : '<div class="small muted">This item has no dated requirements yet. Add some by editing the item (e.g. Registration, Insurance).</div>'}
+      <label>Notes (optional)</label><textarea name="note" rows="2" maxlength="200">${esc(u.note || '')}</textarea>
+      <div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save</button></div></form>`,
+      async d => { const dates = {}; (it.requirements || []).forEach((r, k) => { dates[r] = d['d_' + k] || ''; }); const r = await call('saveUnit', itemId, n, { reg: d.reg, serial: d.serial, note: d.note, dates }); if (r.ok) setTimeout(() => unitDialog(itemId, n), 0); return r; });
+  }
   function unitsBlock(i) {
     if (!i.tracked) return '';
     const rows = []; for (let n = 1; n <= i.total; n++) {
       const u = L.unitInfo(S, i, n);
-      rows.push(`<div class="card row" data-act="unit" data-item="${i.id}" data-n="${n}" style="cursor:pointer;padding:.4rem .7rem;margin:.25rem 0"><b class="sp">#${n}</b>${u.state === 'oos' ? `<span class="tag red">🔧 ${esc(u.issues[0].note || 'out of service')}</span>` : u.state === 'out' ? `<span class="tag blu">out – ${esc(u.held.borrower)} (back ${fd(u.held.end)})</span>` : '<span class="tag grn">in store</span>'}</div>`);
+      rows.push(`<div class="card row" data-act="unit" data-item="${i.id}" data-n="${n}" style="cursor:pointer;padding:.4rem .7rem;margin:.25rem 0"><b class="sp">#${n}${unitSub(i, n)}</b>${expTag(i, n)}${u.state === 'oos' ? `<span class="tag red">🔧 ${esc(u.issues[0].note || 'out of service')}</span>` : u.state === 'out' ? `<span class="tag blu">out – ${esc(u.held.borrower)} (back ${fd(u.held.end)})</span>` : '<span class="tag grn">in store</span>'}</div>`);
     }
     return `<h3>Each one <span class="small muted">(tap one for its page, scan its QR code to open it on a phone)</span></h3>${rows.join('')}`;
   }
@@ -741,6 +773,12 @@
       <div style="max-height:50vh;overflow:auto">${labelsHtml(ids)}</div><div class="row" style="margin-top:.6rem"><button class="pri" data-act="printqr" data-ids="${ids.join(',')}">🖨 Print</button><span class="sp"></span><button data-close>Close</button></div>`);
   }
   // What a phone sees after scanning a numbered unit's QR code
+  function unitFacts(it, n) {
+    const u = (it.units || {})[n] || {}, t = todayStr(), dt = u.dates || {}, w = L.expiryWarn(S), bits = [];
+    if (u.reg) bits.push('Reg/ID <b>' + esc(u.reg) + '</b>'); if (u.serial) bits.push('Serial <b>' + esc(u.serial) + '</b>');
+    const reqs = (it.requirements || []).map(r => { const d = dt[r] ? L.diffDays(t, dt[r]) : null; return `<div class="small">${esc(r)}: ${dt[r] ? `<b>${fd(dt[r])}</b> <span class="tag ${d < 0 || d <= 7 ? 'red' : d <= w.early ? 'amb' : 'grn'}">${d < 0 ? 'expired' : d === 0 ? 'today' : d + ' days'}</span>` : '<span class="muted">date not set</span>'}</div>`; }).join('');
+    return (bits.length ? `<div class="small" style="margin:.3rem 0">${bits.join(' · ')}</div>` : '') + reqs + (u.note ? `<div class="small muted">${esc(u.note)}</div>` : '');
+  }
   function unitDialog(itemId, n) {
     const it = item(itemId); if (!it) return toast('That item no longer exists.');
     if (!it.tracked) return itemDetail(itemId);
@@ -752,6 +790,7 @@
     const hist = S.bookings.filter(b => b.itemId === it.id && (b.units || []).includes(n) && b !== u.held).sort((a, b) => b.end.localeCompare(a.end)).slice(0, 5);
     const done = (it.issues || []).filter(x => x.resolved && x.unit === n).slice(-3).reverse();
     dialog(`<div class="row"><h2 class="sp">${esc(L.unitName(it, n))}</h2>${tag}</div>${it.code ? `<div class="small muted">${esc(it.code)}</div>` : ''}
+      ${unitFacts(it, n)}${editor ? `<div class="row" style="margin:.3rem 0"><button class="sm" data-act="unitdetails" data-item="${it.id}" data-n="${n}">✎ Details &amp; dates</button></div>` : ''}
       ${u.issues.map(x => `<div class="alert warn"><div class="sp"><div class="t">Problem: ${esc(x.note)}</div><div class="d">reported ${fd(x.date)}${x.by ? ' by ' + esc(x.by) : ''}</div></div>${editor ? `<button class="sm pri" data-act="resolve" data-item="${it.id}" data-id="${x.id}">Fixed</button>` : ''}</div>`).join('')}
       ${editor && !u.issues.length ? `<div class="row" style="margin:.7rem 0"><button class="pri" data-act="unitissue" data-item="${it.id}" data-n="${n}">🔧 Report a problem</button></div>` : ''}
       ${u.held ? `<div class="card"><div class="small">With <b>${esc(u.held.borrower)}</b>, due back ${fd(u.held.end)}</div>${editor ? `<div class="row" style="margin-top:.4rem"><button class="sm pri" data-act="return" data-id="${u.held.id}">↩ Return</button></div>` : ''}</div>` : ''}
@@ -870,7 +909,11 @@
     ${isAdmin() ? `<h3>Ready-stock warnings</h3><div class="card"><p class="small muted" style="margin-top:0">For items with states (e.g. gas bottles): when a booking is coming up and too few units are <b>ready</b> to cover it, warn that more are needed. Shared by the whole group.</p>
       <div class="two"><div><label style="margin-top:0">Heads-up this many days before</label><input type="number" id="rw-early" min="1" max="90" value="${L.readyWarn(S).early}"></div>
       <div><label style="margin-top:0">"Needs action" this many days before</label><input type="number" id="rw-late" min="1" max="90" value="${L.readyWarn(S).late}"></div></div>
-      <div class="err" id="rw-err"></div><div class="row" style="margin-top:.6rem"><button class="pri" data-act="readywarn">Save</button></div></div>` : ''}
+      <div class="err" id="rw-err"></div><div class="row" style="margin-top:.6rem"><button class="pri" data-act="readywarn">Save</button></div></div>
+    <h3>Expiry warnings</h3><div class="card"><p class="small muted" style="margin-top:0">For dates on numbered units, like registration and insurance on trailers and boats. A heads-up appears this many days ahead, turns into a warning closer in, and is urgent in the last 7 days. Shared by the whole group.</p>
+      <div class="two"><div><label style="margin-top:0">Heads-up this many days before</label><input type="number" id="ew-early" min="1" max="365" value="${L.expiryWarn(S).early}"></div>
+      <div><label style="margin-top:0">Warning this many days before</label><input type="number" id="ew-late" min="1" max="365" value="${L.expiryWarn(S).late}"></div></div>
+      <div class="err" id="ew-err"></div><div class="row" style="margin-top:.6rem"><button class="pri" data-act="expirywarn">Save</button></div></div>` : ''}
     ${isAdmin() ? digestCard() : ''}
     <h3>Data</h3><div class="card"><p class="small muted" style="margin-top:0">Shared by everyone in the group and saved on the server. Backups are a good habit.</p>
       <div class="row"><button data-act="export">⬇ Export backup (JSON)</button>${isAdmin() ? '<button data-act="import">⬆ Import backup</button>' : ''}<button data-act="csv">⬇ Items list (CSV)</button><button data-act="print">🖨 Print</button></div><input type="file" id="file" accept=".json" hidden></div>
@@ -1010,6 +1053,7 @@
     packing: e => packingList(e.id),
     printpack: e => printPacking(e.id),
     copypack: async e => { const ev = S.events.find(x => x.id === e.id), rows = packingRows(ev); const t = `${ev.name} – packing list\n` + rows.map(r => `[ ] ${r.qty}× ${r.item} – ${r.who} (back ${r.end})`).join('\n'); try { await navigator.clipboard.writeText(t); toast('Copied'); } catch (x) { toast('Could not copy'); } },
+    expirywarn: async () => { const r = await call('setExpiryWarn', $('#ew-early').value, $('#ew-late').value); if (r.ok) toast('Saved'); else $('#ew-err').textContent = r.error; },
     readywarn: async () => { const r = await call('setReadyWarn', $('#rw-early').value, $('#rw-late').value); if (r.ok) toast('Saved'); else $('#rw-err').textContent = r.error; },
     digestsave: async () => {
       const r = await api('/api/admin', { action: 'digestSave', enabled: $('#dg-on').checked, to: $('#dg-to').value, freq: $('#dg-freq').value, soon: $('#dg-soon').value, tz: $('#dg-tz').value, overdue: $('#dg-od').checked, every: $('#dg-every').value });
@@ -1026,6 +1070,7 @@
     cancel: async e => { if (!confirm('Cancel this booking?')) return; const r = await call('cancelBooking', e.id); if (r.ok) closeDlg(); else toast(r.error); },
     return: e => returnForm(e.id),
     sheet: () => sheetForm(),
+    unitdetails: e => unitDetailsForm(e.item, parseInt(e.n, 10)),
     newkit: () => kitForm(), editkit: e => kitForm(e.id),
     addkit: () => {
       const k = (S.kits || []).find(x => x.id === $('#mb-kit').value), m = Math.max(1, parseInt($('#mb-kitn').value, 10) || 1); if (!k) return;

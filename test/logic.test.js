@@ -560,4 +560,47 @@ t('purchase date and value', () => {
   const v = L.totalValue(s); assert(v.total >= 79.8 && v.missing >= 1);
   assert.strictEqual(L.saveItem(s, { id: a.id, name: 'Pot', total: 4, value: '' }, T).item.value, null); // can be cleared
 });
+t('trailers and boats: dated requirements block expired units; driver / skipper is mandatory per item', () => {
+  const { s } = mk();
+  const tr = L.saveItem(s, { name: 'Boat trailer', total: 3, tracked: true, requirements: 'Registration, Insurance', needsDriver: true }, T).item;
+  assert.deepStrictEqual(tr.requirements, ['Registration', 'Insurance']); assert(tr.needsDriver);
+  assert(!L.saveUnit(s, tr.id, 1, { dates: { Registration: 'soon' } }, T).ok && !L.saveUnit(s, tr.id, 9, {}, T).ok);
+  assert(L.saveUnit(s, tr.id, 1, { reg: 'ABC-123', serial: 'VIN1', dates: { Registration: '2026-12-20', Insurance: '2027-06-01', Bogus: '2020-01-01' } }, T).ok);
+  assert.deepStrictEqual(tr.units[1].dates, { Registration: '2026-12-20', Insurance: '2027-06-01' });
+  const book = (qty, start, end, extra) => L.createBooking(s, Object.assign({ itemId: tr.id, qty, start, end, borrower: 'Scouts', driver: 'Sam' }, extra || {}), T);
+  // unit 1's registration runs out on 2026-12-20: it can be used for a trip ending by then, not after
+  assert(book(3, '2026-12-10', '2026-12-20').ok);
+  assert.strictEqual(L.available(tr, s.bookings.filter(b => false), '2026-12-25', '2026-12-26', T), 2);
+  let r = book(3, '2027-01-10', '2027-01-12'); assert(!r.ok && /Only 2 of Boat trailer/.test(r.error));
+  assert(book(2, '2027-01-10', '2027-01-12').ok);
+  // a unit that also has a reported problem is only counted once
+  assert(L.reportUnitIssue(s, tr.id, 1, 'bent axle', T).ok); assert.strictEqual(L.available(tr, [], '2027-02-01', '2027-02-02', T), 2);
+  // alerts: 60 / 30 / 7 day steps, and expired
+  const al = day => L.alerts(s, day, 7).filter(x => x.type === 'expiry' && /Registration/.test(x.title));
+  assert.strictEqual(al('2026-10-01').length, 0); assert.strictEqual(al('2026-11-01')[0].level, 'info');
+  assert.strictEqual(al('2026-11-25')[0].level, 'warn'); assert.strictEqual(al('2026-12-15')[0].level, 'danger'); assert(/expired 2 days ago/.test(al('2026-12-22')[0].title));
+  assert(!L.setExpiryWarn(s, 10, 20, T).ok); assert(L.setExpiryWarn(s, 20, 10, T).ok); assert.strictEqual(al('2026-11-01').length, 0); // heads-up now only 20 days out
+  // driver / skipper
+  r = L.createBooking(s, { itemId: tr.id, qty: 1, start: '2027-03-01', end: '2027-03-02', borrower: 'Scouts' }, T); assert(!r.ok && /needs a named driver/i.test(r.error));
+  r = book(1, '2027-03-01', '2027-03-02', { driver: '  Pat Lee ' }); assert(r.ok && r.booking.driver === 'Pat Lee');
+  s.actor = 'Sam'; s.actorRole = 'leader'; r.booking.createdBy = 'Sam';
+  assert(!L.editBooking(s, r.booking.id, { start: '2027-03-01', end: '2027-03-02', qty: 1, borrower: 'Scouts', driver: '' }, T).ok);
+  assert(L.editBooking(s, r.booking.id, { start: '2027-03-01', end: '2027-03-02', qty: 1, borrower: 'Scouts', driver: 'Kim' }, T).ok);
+  assert.strictEqual(s.bookings.find(b => b.id === r.booking.id).driver, 'Kim');
+  // a boat that brings its trailer: the trailer gets the same driver, and one is required
+  const boat = L.saveItem(s, { name: 'Sailboat', total: 2, needsDriver: true, needs: [{ itemId: tr.id, per: 1 }] }, T).item;
+  assert(!L.createBooking(s, { itemId: boat.id, qty: 1, start: '2027-04-01', end: '2027-04-02', borrower: 'Scouts' }, T).ok);
+  const b2 = L.createBooking(s, { itemId: boat.id, qty: 1, start: '2027-04-01', end: '2027-04-02', borrower: 'Scouts', driver: 'Ari' }, T);
+  assert(b2.ok && b2.bookings.length === 2 && b2.bookings.every(x => x.driver === 'Ari'));
+  // mass booking: one driver covers every line that needs one
+  assert(!L.createBookings(s, { borrower: 'Scouts', start: '2027-05-01', end: '2027-05-02', lines: [{ itemId: tr.id, qty: 1 }] }, T).ok);
+  assert(L.createBookings(s, { borrower: 'Scouts', start: '2027-05-01', end: '2027-05-02', driver: 'Jo', lines: [{ itemId: tr.id, qty: 1 }] }, T).ok);
+  // scanning an expired unit's QR is refused
+  const tr2 = L.saveItem(s, { name: 'Box trailer', total: 2, tracked: true, requirements: 'Registration' }, T).item;
+  assert(L.saveUnit(s, tr2.id, 2, { dates: { Registration: '2026-12-01' } }, T).ok);
+  const bb = L.createBooking(s, { itemId: tr2.id, qty: 1, start: '2026-11-20', end: '2026-11-21', borrower: 'Cubs' }, '2026-11-20').booking;
+  assert(L.scanCheckOut(s, bb.id, 1, null, '2026-11-20').ok);
+  const bb2 = L.createBooking(s, { itemId: tr2.id, qty: 1, start: '2026-12-05', end: '2026-12-06', borrower: 'Owls' }, '2026-11-20');
+  assert(bb2.ok); const r2 = L.scanCheckOut(s, bb2.booking.id, 2, null, '2026-12-05'); assert(!r2.ok && /Registration expired on 2026-12-01/.test(r2.error));
+});
 console.log(n + ' tests passed');
