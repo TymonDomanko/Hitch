@@ -2,6 +2,8 @@
 
 A shared inventory, booking and maintenance tracker for a scout group. It runs on Cloudflare's free tier (one Worker plus one D1 database), so there is no server to look after and the running cost is $0.
 
+**[Try the demo](https://scout-inventory-demo.tdomanko.workers.dev)**: a pretend group you can sign into as admin, leader or viewer. It resets every night.
+
 ## Pages
 - **[Getting started](Getting-started)**: new group? Start here (one button, no terminal).
 - **[Setup](Setup)**: deploying the tool, first login, GitHub auto-deploy, running it locally.
