@@ -1,0 +1,32 @@
+name: Publish wiki
+# Copies the wiki/ folder to the repository's GitHub wiki whenever it changes on main.
+# One-time setup: enable Wiki in the repo settings and create any first page, so GitHub creates the wiki repo.
+on:
+  push:
+    branches: [main]
+    paths: ['wiki/**']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync wiki/ to the wiki
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          if ! git clone "https://x-access-token:${TOKEN}@github.com/${REPO}.wiki.git" /tmp/wiki 2>/dev/null; then
+            echo "::warning::The wiki doesn't exist yet. Enable Wiki in the repo settings and create a first page, then re-run this workflow."
+            exit 0
+          fi
+          find /tmp/wiki -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp wiki/*.md /tmp/wiki/
+          cd /tmp/wiki
+          git add -A
+          if git diff --cached --quiet; then echo "Wiki already up to date"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Sync wiki from ${GITHUB_SHA::7}"
+          git push

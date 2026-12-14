@@ -204,4 +204,4 @@ Bookings are approved automatically as long as nothing overlaps, so there is no 
 The calendar can be filtered by category (and by item within it). The day pop-up respects the same filters.
 
 ## Documentation
-Full setup and usage guides are in the [`wiki/`](wiki) folder (Home, Setup, Email setup, Usage guide, Trailers and boats, Troubleshooting). To publish them as the GitHub wiki: enable **Wiki** in the repo settings, create any first page, then copy the files in `wiki/` into the wiki repo (`git clone https://github.com/<you>/scout-inventory.wiki.git`) and push.
+Full setup and usage guides are in the [`wiki/`](wiki) folder (Home, Setup, Email setup, Usage guide, Trailers and boats, Troubleshooting). They are published to the GitHub wiki automatically whenever `wiki/` changes on `main` (one-time setup: enable **Wiki** in the repo settings and create any first page). Edit the files in `wiki/`, not in the wiki itself, as the sync overwrites it.
