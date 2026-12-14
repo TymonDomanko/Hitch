@@ -174,15 +174,13 @@ Every account now has an email address. It's required when setting up the group 
 
 Each booking shows **👤 Responsible: name** (the person who made it). They get the overdue reminders and are expected to make sure everything comes back. Admins, or the person currently responsible, can press **hand over** and choose another leader or admin (viewers can't be chosen); bundled items move together, and the change is logged. Event packing lists show who is responsible for the event's gear.
 
-<<<<<<< HEAD
 ## Categories and printable sheets
 
 Items already have a **Category** (the item form now suggests the ones you've used, so spelling stays consistent). On the Items tab you can filter the list by category, and **🖨 Print sheet** makes a list for the categories you tick, e.g. all the Hiking and Boating gear, grouped by category, with the quantity owned and blank columns to write in. Choose how many blank columns (1–12) and, if you like, give them headings such as the patrol names; leave them empty to fill in by hand. Use your browser's print dialog to choose paper size or landscape.
-=======
+
 ## Purchase date and value
 
 Each item can have a **purchase date** and the **value of each one** in dollars (both optional). The item page shows "Bought 12 Mar 2024 · $349.50 each · $3,495.00 for all 10", the Items tab shows the total equipment value (and how many items have no value entered yet), and the items CSV gets Purchase date, Value each and Total value columns. They're included in backups automatically.
->>>>>>> e55aa444600e5cbe9f6dc916ea3799f09fd3d500
 
 ## Trailers and boats
 
@@ -204,3 +202,6 @@ Bookings are approved automatically as long as nothing overlaps, so there is no 
 ## Calendar filters
 
 The calendar can be filtered by category (and by item within it). The day pop-up respects the same filters.
+
+## Documentation
+Full setup and usage guides are in the [`wiki/`](wiki) folder (Home, Setup, Email setup, Usage guide, Trailers and boats, Troubleshooting). To publish them as the GitHub wiki: enable **Wiki** in the repo settings, create any first page, then copy the files in `wiki/` into the wiki repo (`git clone https://github.com/<you>/scout-inventory.wiki.git`) and push.
