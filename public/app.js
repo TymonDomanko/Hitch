@@ -205,6 +205,7 @@
     else if (b && (a.type === 'overdue' || a.type === 'returnSoon')) btn = `<button class="sm pri" data-act="return" data-id="${b.id}">Return</button>`;
     else if (b && a.type === 'missed') btn = `<button class="sm" data-act="checkout" data-id="${b.id}">Check out</button>${canEdit(b)?`<button class="sm" data-act="cancel" data-id="${b.id}">Cancel</button>`:''}`;
     else if (a.type === 'shortfall' && b) btn = `${canEdit(b)?`<button class="sm" data-act="cancel" data-id="${b.id}">Cancel booking</button>`:''}`;
+    else if (a.type === 'expiry' && can() && (item(a.itemId) || {}).kind) btn = `<button class="sm pri" data-act="regos">Update rego</button>`;
     else if (a.itemId && (a.type === 'issue' || a.type === 'taskOverdue' || a.type === 'taskDue')) btn = `<button class="sm" data-act="nav" data-v="maint">Maintenance</button>`;
     else if (a.itemId) btn = `<button class="sm" data-act="item" data-id="${a.itemId}">View</button>`;
     return `<div class="alert ${a.level}"><div class="sp"><div class="t">${esc(a.title)}</div><div class="d">${esc(a.detail)}</div></div>${btn}</div>`;
@@ -813,17 +814,32 @@
     $('#dlg form').addEventListener('input', e => { if (e.target.id === 'kit-q') { const q = e.target.value.toLowerCase(); document.querySelectorAll('#dlg .kitrow').forEach(r => r.style.display = r.dataset.n.includes(q) ? '' : 'none'); } });
   }
   /* items */
+  /* one list of every trailer / boat unit with its rego, so renewals can be entered in one go */
+  function regoRows() {
+    const rows = []; S.items.filter(i => i.kind).forEach(i => { for (let n = 1; n <= i.total; n++) { const u = (i.units || {})[n] || {}; rows.push({ i, n, reg: u.reg || '', date: (u.dates || {})['Rego expiry'] || '' }); } });
+    return rows.sort((a, b) => (a.date || '0').localeCompare(b.date || '0') || a.i.name.localeCompare(b.i.name) || a.n - b.n);
+  }
+  function regoDialog() {
+    const rows = regoRows(), t = todayStr(), w = L.expiryWarn(S);
+    dialog(`<h2>🚗 Update regos</h2><form><p class="small muted" style="margin-top:0">Soonest first. Type a new date or tap <b>+1 year</b>, then Save. Only the ones you change are updated.</p>
+      <div style="max-height:60vh;overflow:auto">${rows.map((r, k) => { const d = r.date ? L.diffDays(t, r.date) : null, st = d === null ? '<span class="muted">no date set</span>' : d < 0 ? `<span style="color:#b3261e;font-weight:600">expired ${-d} day${d === -1 ? '' : 's'} ago</span>` : d <= w.late ? `<span style="color:#9a6700;font-weight:600">expires in ${d} day${d === 1 ? '' : 's'}</span>` : `<span class="muted">expires ${esc(fd(r.date))}</span>`;
+        return `<div class="card" style="margin:.3rem 0"><div class="row"><b class="sp">${esc(r.i.name)} #${r.n}${r.reg ? ' · ' + esc(r.reg) : ''}</b>${st}</div>
+        <div class="row" style="margin-top:.3rem"><input type="date" name="r${k}" value="${esc(r.date)}" style="flex:1"><button type="button" class="sm" data-act="regplus" data-k="${k}">+1 year</button></div></div>`; }).join('')}</div>
+      <div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save</button></div></form>`,
+      async d => { const ent = rows.map((r, k) => ({ itemId: r.i.id, n: r.n, date: d['r' + k], was: r.date })).filter(e => e.date && e.date !== e.was); if (!ent.length) return { ok: false, error: 'Change at least one date first.' };
+        const res = await call('renewRegos', ent.map(e => ({ itemId: e.itemId, n: e.n, date: e.date }))); if (res.ok) toast('Updated ' + ent.length + ' rego' + (ent.length === 1 ? '' : 's')); return res; });
+  }
   function items() {
     const t = todayStr(), qq = q.toLowerCase();
     const xs = S.items.filter(i => (!catf || (catf === '__none__' ? !i.category : i.category === catf)) && (!qq || (i.name + ' ' + i.code + ' ' + i.category + ' ' + i.location).toLowerCase().includes(qq))).sort((a, b) => a.name.localeCompare(b.name));
-    return `<div class="row"><h2 class="sp">Items</h2><button data-act="sheet">🖨 Print sheet</button><button data-act="allqr">🏷 QR labels</button><button class="pri" data-act="additem">+ Add item</button></div>
+    return `<div class="row"><h2 class="sp">Items</h2>${can() && S.items.some(i => i.kind) ? '<button data-act="regos">🚗 Update regos</button>' : ''}<button data-act="sheet">🖨 Print sheet</button><button data-act="allqr">🏷 QR labels</button><button class="pri" data-act="additem">+ Add item</button></div>
     ${kitsCard()}
     ${(() => { const v = L.totalValue(S); return v.total || S.items.some(i => typeof i.value === 'number') ? `<div class="small muted" style="margin:.2rem 0 .5rem">💲 Equipment value: <b>${money(v.total)}</b>${v.missing ? ` · ${v.missing} item${v.missing === 1 ? ' has' : 's have'} no value entered` : ''}</div>` : ''; })()}
     <div class="row" style="margin-bottom:.5rem"><input id="q" class="sp" placeholder="Search name, code, category, location…" value="${esc(q)}">${categories().length ? `<select id="catf" style="width:auto;max-width:11rem"><option value="">All categories</option>${categories().map(c => `<option ${catf === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="__none__" ${catf === '__none__' ? 'selected' : ''}>(none)</option></select>` : ''}</div>
     ${xs.map(i => { const s = L.stock(i, S.bookings, t), p = n => (n / i.total * 100).toFixed(1) + '%';
       return `<div class="card row" data-act="item" data-id="${i.id}" style="cursor:pointer"><div class="sp"><b>${esc(i.name)}</b> ${i.code ? `<span class="tag">${esc(i.code)}</span>` : ''}${i.checklistRequired ? ' <span class="tag amb">✔ checklist required</span>' : ''}${alsoTag(i)}${i.category ? ` <span class="muted small">${esc(i.category)}</span>` : ''}
-        ${levelsLine(i)}<div class="small muted">${s.inStore} in store · ${s.out} out · ${s.oos} need repair · ${s.reserved} reserved${i.location ? ' · 📍 ' + esc(i.location) : ''}</div></div>
-        <div style="width:160px"><div class="bar"><i class="b-in" style="width:${p(s.inStore)}"></i><i class="b-out" style="width:${p(s.out)}"></i><i class="b-bad" style="width:${p(s.oos)}"></i></div><div class="small muted" style="text-align:right">of ${i.total}</div></div></div>`; }).join('') || '<p class="muted">No items.</p>'}
+        ${levelsLine(i)}<div class="small muted">${s.inStore} in store · ${s.out} out · ${s.oos} need repair${s.expired ? ` · <b style="color:#b3261e">${s.expired} rego expired</b>` : ''} · ${s.reserved} reserved${i.location ? ' · 📍 ' + esc(i.location) : ''}</div></div>
+        <div style="width:160px"><div class="bar"><i class="b-in" style="width:${p(s.inStore)}"></i><i class="b-out" style="width:${p(s.out)}"></i><i class="b-bad" style="width:${p(s.oos + s.expired)}"></i></div><div class="small muted" style="text-align:right">of ${i.total}</div></div></div>`; }).join('') || '<p class="muted">No items.</p>'}
     <div class="small muted"><span class="tag grn">green</span> in store · <span class="tag blu">blue</span> out · <span class="tag red">red</span> needs repair</div>`;
   }
   function needRow(selfId, n) {
@@ -905,7 +921,7 @@
     const i = item(id), t = todayStr(), s = L.stock(i, S.bookings, t);
     const bs = S.bookings.filter(b => b.itemId === id && (b.status === 'out' || b.status === 'booked')).sort((a, b) => a.start.localeCompare(b.start));
     dialog(`<div class="row"><h2 class="sp">${esc(i.name)} ${i.code ? `<span class="tag">${esc(i.code)}</span>` : ''}</h2><button data-act="edititem" data-id="${id}">Edit</button></div>
-      <div class="grid"><div class="stat"><b>${s.total}</b><span>owned</span></div><div class="stat"><b>${s.inStore}</b><span>in store</span></div><div class="stat"><b>${s.out}</b><span>out</span></div><div class="stat"><b>${s.oos}</b><span>need repair</span></div></div>
+      <div class="grid"><div class="stat"><b>${s.total}</b><span>owned</span></div><div class="stat"><b>${s.inStore}</b><span>in store</span></div><div class="stat"><b>${s.out}</b><span>out</span></div><div class="stat"><b>${s.oos}</b><span>need repair</span></div>${s.expired ? `<div class="stat"><b>${s.expired}</b><span>rego expired</span></div>` : ''}</div>
       ${worthLine(i)}${levelsLine(i)}${hasStates(i) && can() ? `<div class="row"><button class="sm" data-act="movestate" data-id="${id}">🔄 Change state</button><button class="sm" data-act="setlevels" data-id="${id}">🔢 Count what's in store</button></div>` : ''}
       ${unitsBlock(i)}
       <h3>Bookings</h3>${bs.map(bookingCard).join('') || '<p class="muted small">None active.</p>'}
@@ -1300,6 +1316,8 @@
     return: e => returnForm(e.id),
     sheet: () => sheetForm(),
     unitdetails: e => unitDetailsForm(e.item, parseInt(e.n, 10)),
+    regos: () => regoDialog(),
+    regplus: e => { const inp = document.querySelector(`#dlg [name="r${e.k}"]`); if (!inp) return; const t = todayStr(), base = inp.value && inp.value >= t ? inp.value : t, x = L.parse(base); x.setFullYear(x.getFullYear() + 1); inp.value = L.toISO(x); },
     newkit: () => kitForm(), editkit: e => kitForm(e.id),
     addkit: () => {
       const k = (S.kits || []).find(x => x.id === $('#mb-kit').value), m = Math.max(1, parseInt($('#mb-kitn').value, 10) || 1); if (!k) return;
