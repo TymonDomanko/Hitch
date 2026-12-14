@@ -79,9 +79,9 @@ table.sheet{width:100%;border-collapse:collapse;table-layout:auto}table.sheet th
   header{padding:.4rem .8rem;gap:.2rem .8rem}
   #who{margin-left:auto;font-size:.8rem}
   header{position:sticky}
-  .mob{display:none}#menubtn{margin-left:auto}
+  header .sp{display:none}#menubtn{margin-left:auto}
   #menubtn{display:inline-flex!important;align-items:center;gap:.3rem;background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.4)}
-  nav{display:none;position:absolute;left:.5rem;right:.5rem;top:100%;flex-direction:column;background:#00205b;border-radius:0 0 12px 12px;padding:.4rem;box-shadow:0 8px 24px #0006;gap:.1rem}
+  nav{display:none;position:absolute;right:.5rem;width:min(260px,88vw);top:100%;flex-direction:column;background:#00205b;border-radius:0 0 12px 12px;padding:.4rem;box-shadow:0 8px 24px #0006;gap:.1rem}
   nav.open{display:flex}
   nav button{text-align:left;padding:.7rem .9rem;font-size:1rem;min-height:46px}
   nav .navout{display:block;margin-top:.4rem;border-top:1px solid rgba(255,255,255,.25);border-radius:0 0 8px 8px;color:#ffb4ab}
