@@ -41,7 +41,7 @@
     render(); notifyUrgent(); openFromHash();
   }
   const now = new Date();
-  let view = 'dashboard', cal = { y: now.getFullYear(), m: now.getMonth(), item: '' }, bkTab = 'active', q = '', catf = '';
+  let view = 'dashboard', cal = { y: now.getFullYear(), m: now.getMonth(), item: '', cat: '' }, bkTab = 'active', q = '', catf = '';
 
   function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2500); }
   const item = id => S.items.find(i => i.id === id);
@@ -149,6 +149,9 @@
   }
 
   /* calendar */
+  // Calendar filters: one item, and/or one category ('__none__' = items without a category)
+  const inCat = (i, c) => !c || (c === '__none__' ? !(i && (i.category || '').trim()) : !!i && (i.category || '').trim() === c);
+  const calShows = itemId => (!cal.item || itemId === cal.item) && inCat(item(itemId), cal.cat);
   function calendar() {
     const t = todayStr(), first = new Date(cal.y, cal.m, 1);
     const offset = (first.getDay() + 6) % 7;
@@ -159,8 +162,8 @@
       const d = new Date(start); d.setDate(start.getDate() + i);
       const ds = L.toISO(d);
       if (i >= 35 && d.getMonth() !== cal.m) break;
-      const bs = S.bookings.filter(b => b.status !== 'cancelled' && b.start <= ds && b.end >= ds && (!cal.item || b.itemId === cal.item));
-      const ms = maint.filter(m => m.due === ds && (!cal.item || m.item.id === cal.item));
+      const bs = S.bookings.filter(b => b.status !== 'cancelled' && b.start <= ds && b.end >= ds && calShows(b.itemId));
+      const ms = maint.filter(m => m.due === ds && calShows(m.item.id));
       const chips = bs.map(b => {
         const cls = b.status === 'returned' ? 'returned' : b.status === 'out' ? (b.end < t ? 'overdue' : 'out') : 'booked';
         return `<span class="chip ${cls}" title="${esc(b.borrower)}">${b.qty}× ${esc((item(b.itemId) || {}).name)} · ${esc(b.borrower)}</span>`;
@@ -168,14 +171,14 @@
       cells += `<div class="d ${d.getMonth() !== cal.m ? 'o' : ''} ${ds === t ? 't' : ''}" data-act="day" data-d="${ds}"><div class="n">${d.getDate()}</div>${chips.slice(0, 3).join('')}${chips.length > 3 ? `<span class="chip returned">+${chips.length - 3} more</span>` : ''}</div>`;
     }
     return `<div class="row"><button data-act="calprev">‹</button><h2 class="sp" style="text-align:center">${first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</h2><button data-act="calnext">›</button><button data-act="caltoday">Today</button></div>
-    <div class="row" style="margin:.4rem 0"><select id="calitem" style="max-width:260px"><option value="">All items</option>${S.items.map(i => `<option value="${i.id}" ${cal.item === i.id ? 'selected' : ''}>${esc(i.name)}</option>`).join('')}</select>
+    <div class="row" style="margin:.4rem 0">${categories().length ? `<select id="calcat" style="max-width:170px"><option value="">All categories</option>${categories().map(c => `<option ${cal.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="__none__" ${cal.cat === '__none__' ? 'selected' : ''}>(none)</option></select>` : ''}<select id="calitem" style="max-width:260px"><option value="">All items</option>${S.items.filter(i => inCat(i, cal.cat)).map(i => `<option value="${i.id}" ${cal.item === i.id ? 'selected' : ''}>${esc(i.name)}</option>`).join('')}</select>
     <span class="chip booked">booked</span><span class="chip out">out</span><span class="chip overdue">overdue</span><span class="chip returned">returned</span><span class="chip maint">🔧 maintenance due</span><span class="sp"></span><button class="pri" data-act="newbooking">+ New booking</button></div>
     <div class="cal">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div class="h">${d}</div>`).join('')}${cells}</div>`;
   }
   function dayDialog(ds) {
     const t = todayStr();
-    const bs = S.bookings.filter(b => b.status !== 'cancelled' && b.start <= ds && b.end >= ds);
-    const ms = L.maintenanceList(S.items, t, 9999).filter(m => m.kind === 'task' && m.due === ds);
+    const bs = S.bookings.filter(b => b.status !== 'cancelled' && b.start <= ds && b.end >= ds && calShows(b.itemId));
+    const ms = L.maintenanceList(S.items, t, 9999).filter(m => m.kind === 'task' && m.due === ds && calShows(m.item.id));
     dialog(`<h2>${fd(ds)}</h2>${bs.map(bookingCard).join('') || '<p class="muted">No bookings.</p>'}
       ${ms.map(m => `<div class="card">🔧 ${esc(m.item.name)}: ${esc(m.task.name)} due</div>`).join('')}
       <div class="row"><button class="pri" data-act="newbooking" data-d="${ds}">+ Book something</button><span class="sp"></span><button data-close>Close</button></div>`);
@@ -1148,6 +1151,7 @@
   document.addEventListener('change', async e => {
     if (e.target.dataset.role) { const r = await api('/api/admin', { action: 'setRole', id: e.target.dataset.role, role: e.target.value }); if (!r.ok) toast(r.error); loadAdmin(); }
     if (e.target.id === 'catf') { catf = e.target.value; render(); }
+    if (e.target.id === 'calcat') { cal.cat = e.target.value; if (cal.item && !inCat(item(cal.item), cal.cat)) cal.item = ''; render(); }
     if (e.target.id === 'calitem') { cal.item = e.target.value; render(); }
     if (e.target.id === 'file' && e.target.files[0]) {
       const r = new FileReader();

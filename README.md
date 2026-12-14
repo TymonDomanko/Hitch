@@ -200,3 +200,7 @@ Set each one up as a **numbered item** so every trailer and boat has its own pag
 - Bookings already made before a date runs out are left alone, but they show up as "over-booked" if there will no longer be enough usable units.
 
 Bookings are approved automatically as long as nothing overlaps, so there is no separate approval step.
+
+## Calendar filters
+
+The calendar can be filtered by category (and by item within it). The day pop-up respects the same filters.
