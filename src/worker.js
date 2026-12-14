@@ -264,6 +264,12 @@ async function admin(env, user, body, url) {
       }
       return json({ ok: true });
     }
+    case 'setGroup': {
+      const gname = cleanName(body.group).slice(0, 60);
+      if (!gname) return fail('Enter a group name.');
+      await env.DB.prepare("INSERT OR REPLACE INTO meta (key,value) VALUES ('group',?)").bind(gname).run();
+      return json({ ok: true, group: gname });
+    }
     case 'digestGet': return json({ ok: true, cfg: await getDigest(env), emailReady: !!emailProvider(env), provider: emailProvider(env), from: env.DIGEST_FROM || '' });
     case 'digestSave': {
       const to = [...new Set((Array.isArray(body.to) ? body.to : String(body.to || '').split(/[\s,;]+/)).map(x => String(x).trim().toLowerCase()).filter(Boolean))];
@@ -308,6 +314,7 @@ async function handle(req, env) {
     const uid = await createUser(env, name, body.password, 'admin', email);
     if (!uid) return fail('Could not create the account.');
     await env.DB.prepare("INSERT OR REPLACE INTO meta (key,value) VALUES ('group',?)").bind(gname).run();
+    if (body.tz && validTz(String(body.tz))) await putDigest(env, Object.assign(await getDigest(env), { tz: String(body.tz) }));
     return json({ ok: true }, 200, { 'set-cookie': await newSession(env, uid, url) });
   }
   if (path === '/api/login' && req.method === 'POST') return login(env, req, url, body);

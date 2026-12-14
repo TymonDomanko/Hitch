@@ -9,7 +9,7 @@ Each group runs its **own copy** of the tool on its own free Cloudflare account.
 4. When it finishes it shows your address, e.g. `https://scout-inventory.<your-name>.workers.dev`. Bookmark it.
 
 ## 2. Create your group
-Open the address **straight away**: the first person to visit creates the group and becomes the admin. Enter your group name, your name, an email and a password.
+Open the address **straight away**: the first person to visit creates the group and becomes the admin. Enter your group name, your time zone (it's filled in from your browser and decides when the daily email goes out), your name, an email and a password. Admins then see a **Getting started** checklist on the dashboard that ticks itself off; **Hide** removes it. The group name can be changed later in Settings → Rename group.
 
 ## 3. Invite your leaders
 **Settings → Team**: make a one-off invite link per person, or a **shared link** for a whole leader team (leaders or viewers only; it has an expiry and a sign-up limit). Parents or young leaders can be **viewers**.

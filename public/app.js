@@ -85,11 +85,14 @@
       nomigrate: 'Fix: run <b>npm run deploy</b> (or the "Test &amp; deploy" workflow on GitHub), which creates the tables. Or paste <code>migrations/0001_init.sql</code> into the database\'s Console tab in Cloudflare.' }[bootError.code] || 'If this keeps happening, check the deployment logs in Cloudflare (Workers → your worker → Logs).';
     return `<div class="card auth"><img src="logo-white.png" alt="Scouts Australia" class="auth-logo"><h2>Can't start the inventory</h2><p>${esc(bootError.error)}</p><p class="small muted">${hint}</p><button class="pri" data-act="retry">Try again</button></div>`;
   }
+  const TZS = ['Australia/Sydney', 'Australia/Melbourne', 'Australia/Brisbane', 'Australia/Adelaide', 'Australia/Perth', 'Australia/Hobart', 'Australia/Darwin', 'Pacific/Auckland', 'Europe/London', 'America/New_York', 'America/Los_Angeles'];
+  const browserTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Australia/Sydney'; } catch (e) { return 'Australia/Sydney'; } };
   function authView() {
     if (bootError) return errorView();
     const join = authMode === 'join', code = join ? decodeURIComponent(location.hash.slice(6)) : '';
     if (needsSetup) return `<div class="card auth"><img src="logo-white.png" alt="Scouts Australia" class="auth-logo"><h2>Set up your group</h2><p class="muted">You're the first person here, so you'll be the admin. You can invite the other leaders afterwards.</p>
       <form data-form="setup"><label>Group name</label><input name="group" placeholder="e.g. 1st Anytown Scouts" required>
+      <label>Time zone</label><input name="tz" value="${esc(browserTz())}" list="tzs" required><datalist id="tzs">${TZS.map(z => `<option value="${z}">`).join('')}</datalist><div class="small muted">Decides when the daily email summary is sent (around 6–7am).</div>
       <label>Your name</label><input name="name" autocomplete="username" required><label>Your email address</label><input type="email" name="email" autocomplete="email" placeholder="you@example.com" required><div class="small muted">Used for overdue-return reminders and nothing else.</div><label>Password (8+ characters)</label><input type="password" name="password" autocomplete="new-password" minlength="8" required>
       <div class="err"></div><button class="pri">Create group</button></form></div>`;
     if (join) return `<div class="card auth"><img src="logo-white.png" alt="Scouts Australia" class="auth-logo"><h2>Join ${esc(groupName)}</h2><form data-form="join"><input type="hidden" name="code" value="${esc(code)}">
@@ -133,6 +136,19 @@
     return `<div class="alert ${a.level}"><div class="sp"><div class="t">${esc(a.title)}</div><div class="d">${esc(a.detail)}</div></div>${btn}</div>`;
   }
 
+  // Admin checklist for a new group. Ticks itself off and hides once everything is done or it's dismissed.
+  function gettingStarted() {
+    if (!isAdmin() || localStorage.getItem('gs-hide')) return '';
+    if (!admData || !digData) { if (!gettingStarted.asked) { gettingStarted.asked = true; loadAdmin(); } return ''; }
+    const steps = [
+      [true, 'Create your group', ''],
+      [S.items.length > 0, 'Add your gear', '<a href="#" data-act="nav" data-v="items">Items → + Add item</a> (or load example data in Settings to try it out)'],
+      [admData.users.length > 1 || admData.invites.length > 0, 'Invite your leaders', '<a href="#" data-act="nav" data-v="settings">Settings → Team</a>: one link per person, or a shared link for everyone'],
+      [!!digData.emailReady && digData.cfg.enabled, 'Turn on the email summary (optional)', '<a href="#" data-act="nav" data-v="settings">Settings → Email summary</a>; sending needs Google or Resend set up first (see the Email setup page in the wiki)'],
+    ];
+    if (steps.every(s => s[0])) return '';
+    return `<div class="card"><div class="row"><b class="sp">Getting started</b><button data-act="gshide">Hide</button></div>${steps.map(([ok, t, h]) => `<div style="margin-top:.35rem">${ok ? '✅' : '⬜'} <b>${t}</b>${ok || !h ? '' : `<div class="small muted" style="margin-left:1.5rem">${h}</div>`}</div>`).join('')}</div>`;
+  }
   function dashboard(al) {
     const t = todayStr();
     const units = S.items.reduce((a, i) => a + i.total, 0);
@@ -142,7 +158,8 @@
     return `<div class="row"><h2 class="sp">${fd(t)}</h2><button class="pri" data-act="newbooking">+ New booking</button></div>
     <div class="grid"><div class="stat"><b>${S.items.length}</b><span>item types</span></div><div class="stat"><b>${units}</b><span>total units</span></div>
     <div class="stat"><b>${out}</b><span>out right now</span></div><div class="stat"><b>${maintN}</b><span>need maintenance</span></div></div>
-    ${S.items.length ? '' : `<div class="card">Welcome! Add your first item on the <a href="#" data-act="nav" data-v="items">Items</a> tab, or load example data in <a href="#" data-act="nav" data-v="settings">Settings</a>.</div>`}
+    ${gettingStarted()}
+    ${S.items.length || isAdmin() ? '' : `<div class="card">Welcome! Add your first item on the <a href="#" data-act="nav" data-v="items">Items</a> tab, or load example data in <a href="#" data-act="nav" data-v="settings">Settings</a>.</div>`}
     ${groups.map(([lv, name]) => { const xs = al.filter(a => a.level === lv); return xs.length ? `<h3>${name}</h3>${xs.map(alertHtml).join('')}` : ''; }).join('')}
     ${S.items.length && !al.length ? '<div class="card">✅ All clear – nothing overdue, nothing needing repair, nothing booked in the next ' + prefs.soonDays + ' days.</div>' : ''}
     <h3>Recent activity</h3><div class="card small">${S.log.slice(0, 8).map(l => `<div><span class="muted">${fd(l.t)}</span> ${esc(l.msg)}${l.who ? ` <span class="muted">– ${esc(l.who)}</span>` : ''}</div>`).join('') || '<span class="muted">Nothing yet.</span>'}</div>`;
@@ -898,7 +915,7 @@
     if (isAdmin() && !admData) loadAdmin();
     const roles = r => ['admin', 'leader', 'viewer'].map(x => `<option ${x === r ? 'selected' : ''}>${x}</option>`).join('');
     return `<h2>Settings</h2>
-    <div class="card"><div class="row"><b class="sp">${esc(me.name)}</b><span class="tag">${me.role}</span><button data-act="chemail">Change email</button><button data-act="chpw">Change password</button><button data-act="logout">Sign out</button></div>
+    <div class="card"><div class="row"><b class="sp">${esc(me.name)}</b><span class="tag">${me.role}</span>${isAdmin() ? '<button data-act="chgroup">Rename group</button>' : ''}<button data-act="chemail">Change email</button><button data-act="chpw">Change password</button><button data-act="logout">Sign out</button></div>
       <div class="small" style="margin-top:.4rem">✉ ${esc(me.email || 'no email yet')}</div><div class="small muted" style="margin-top:.4rem">Admin: everything, plus team and data. Leader: bookings, items, maintenance. Viewer: look only.</div></div>
     <div class="card"><label style="margin-top:0">"Coming up" window – warn about bookings and returns within (days) <span class="muted">(this device)</span></label><input type="number" id="soon" min="1" max="60" value="${prefs.soonDays}" style="max-width:120px">
       <label>Browser notifications <span class="muted">(this device)</span></label><div class="row"><span>${prefs.notify && perm === 'granted' ? '<span class="tag grn">on</span>' : '<span class="tag">off</span>'}</span>
@@ -927,7 +944,7 @@
     const r = await api('/api/admin', { action: 'list' }), g = await api('/api/admin', { action: 'digestGet' });
     if (g.ok) digData = g;
     if (r.ok) { admData = r; }
-    if ((r.ok || g.ok) && view === 'settings') render();
+    if ((r.ok || g.ok) && (view === 'settings' || view === 'dashboard')) render();
   }
   function digestCard() {
     if (!digData) return '<h3>Email summary</h3><div class="card muted small">Loading…</div>';
@@ -1093,6 +1110,8 @@
       savePrefs(); render();
     },
     authmode: e => { authMode = e.v; history.replaceState(null, '', location.pathname); render(); },
+    gshide: () => { localStorage.setItem('gs-hide', '1'); render(); },
+    chgroup: () => dialog(`<h2>Group name</h2><form><label>Name shown in the app, emails and printouts</label><input name="group" value="${esc(groupName)}" maxlength="60" required><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save</button></div></form>`, async d => { const r = await api('/api/admin', { action: 'setGroup', group: d.group }); if (r.ok) { groupName = r.group; toast('Saved'); render(); } return r; }),
     logout: async () => { await api('/api/logout', {}); me = null; S = null; admData = null; render(); },
     handover: async e => {
       const b = S.bookings.find(x => x.id === e.id); if (!b) return; const r = await api('/api/people', {}); if (!r.ok) return toast(r.error);

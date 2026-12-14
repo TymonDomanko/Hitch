@@ -17,7 +17,9 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
   let r, r2; r = await anon('/api/me'); assert(r.needsSetup && !r.user); ok('fresh server needs setup');
   assert.strictEqual((await anon('/api/state')).status, 401); ok('state needs sign-in');
   assert((await anon('/api/setup', { group: 'Test Group', name: 'a', email: 'a@example.com', password: 'longenough' })).ok === false); ok('short name rejected');
-  assert((await admin('/api/setup', { group: '1st Test', name: 'Alice', email: 'alice@example.com', password: 'correct horse' })).ok); ok('setup creates admin');
+  assert((await admin('/api/setup', { group: '1st Test', tz: 'Pacific/Auckland', name: 'Alice', email: 'alice@example.com', password: 'correct horse' })).ok); ok('setup creates admin');
+  { const g = await admin('/api/admin', { action: 'digestGet' }); assert.strictEqual(g.cfg.tz, 'Pacific/Auckland'); ok('time zone chosen at setup is saved'); }
+  assert.strictEqual((await admin('/api/admin', { action: 'setGroup', group: '   ' })).ok, false); assert.strictEqual((await admin('/api/admin', { action: 'setGroup', group: '2nd Test' })).group, '2nd Test'); assert.strictEqual((await anon('/api/me')).group, '2nd Test'); ok('admin can rename the group');
   assert.strictEqual((await anon('/api/setup', { group: 'x', name: 'Mallory', email: 'mallory@example.com', password: 'password123' })).status, 403); ok('setup cannot be repeated');
   r = await admin('/api/me'); assert.strictEqual(r.user.email, 'alice@example.com'); ok('account has its email');
   // CSRF guard

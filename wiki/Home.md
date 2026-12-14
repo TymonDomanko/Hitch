@@ -6,6 +6,7 @@ A shared inventory, booking and maintenance tracker for a scout group. It runs o
 - **[Getting started](Getting-started)**: new group? Start here (one button, no terminal).
 - **[Setup](Setup)**: deploying the tool, first login, GitHub auto-deploy, running it locally.
 - **[Email setup](Email-setup)**: sending the email summary and overdue reminders through Google Workspace or Resend.
+- **[Walkthrough](Walkthrough)**: adding items, booking, checking out and returning, step by step.
 - **[Usage guide](Usage-guide)**: day-to-day use for leaders, admins and viewers.
 - **[Trailers and boats](Trailers-and-boats)**: numbered units, registration and insurance dates, drivers and skippers.
 - **[Troubleshooting](Troubleshooting)**
