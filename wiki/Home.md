@@ -3,6 +3,7 @@
 A shared inventory, booking and maintenance tracker for a scout group. It runs on Cloudflare's free tier (one Worker plus one D1 database), so there is no server to look after and the running cost is $0.
 
 ## Pages
+- **[Getting started](Getting-started)**: new group? Start here (one button, no terminal).
 - **[Setup](Setup)**: deploying the tool, first login, GitHub auto-deploy, running it locally.
 - **[Email setup](Email-setup)**: sending the email summary and overdue reminders through Google Workspace or Resend.
 - **[Usage guide](Usage-guide)**: day-to-day use for leaders, admins and viewers.

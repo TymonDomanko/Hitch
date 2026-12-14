@@ -8,7 +8,6 @@ directory = "./public"
 [[d1_databases]]
 binding = "DB"
 database_name = "scout-inventory"
-database_id = "43e5e052-c83b-4b93-a6da-aaac13295c8e"
 migrations_dir = "migrations"
 
 # Daily email digest check (UTC). 20:00 UTC = 6am AEST / 7am AEDT.

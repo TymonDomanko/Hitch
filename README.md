@@ -4,6 +4,10 @@ Inventory, booking and maintenance tracker for a scout group – shared between 
 
 Runs entirely on Cloudflare's **free tier** (one Worker + one D1 database; no servers to look after). A small group uses a tiny fraction of the free limits, so the running cost is **£0**.
 
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/TymonDomanko/scout-inventory)
+
+**Starting a new group?** Press the button above: it copies this project into your own GitHub and Cloudflare accounts, creates your own database and deploys it. No terminal needed. Then follow [Getting started](wiki/Getting-started.md). Each group has its own copy, so data is never shared between groups. Released under the [MIT licence](LICENSE).
+
 ## Features
 - **Shared & multi-user** – everyone sees the same live data (updates within ~20 s, or instantly on tab focus). Each action is recorded with who did it.
 - **Roles** – *admin* (everything + team + data), *leader* (bookings, items, maintenance), *viewer* (read-only, e.g. parents / young leaders).
@@ -23,11 +27,7 @@ You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and No
 git clone https://github.com/<you>/scout-inventory && cd scout-inventory
 npm install
 npx wrangler login
-npx wrangler d1 create scout-inventory      # prints a database_id
-```
-Paste that `database_id` into `wrangler.toml`, then:
-```bash
-npm run deploy      # applies the database schema, then publishes the site
+npm run deploy      # publishes the site, creates your database on first run, then applies the schema
 ```
 Wrangler prints your address, e.g. `https://scout-inventory.<your-subdomain>.workers.dev`. Open it: the **first person to visit creates the group and becomes admin**, then invites the other leaders from **Settings → Team**. (Do this yourself right after deploying so nobody else can claim it.)
 
@@ -204,4 +204,4 @@ Bookings are approved automatically as long as nothing overlaps, so there is no 
 The calendar can be filtered by category (and by item within it). The day pop-up respects the same filters.
 
 ## Documentation
-Full setup and usage guides are in the [`wiki/`](wiki) folder (Home, Setup, Email setup, Usage guide, Trailers and boats, Troubleshooting). To publish them as the GitHub wiki: enable **Wiki** in the repo settings, create any first page, then copy the files in `wiki/` into the wiki repo (`git clone https://github.com/<you>/scout-inventory.wiki.git`) and push.
+Full setup and usage guides are in the [`wiki/`](wiki) folder (Home, Setup, Email setup, Usage guide, Trailers and boats, Troubleshooting). They are published to the GitHub wiki automatically whenever `wiki/` changes on `main` (one-time setup: enable **Wiki** in the repo settings and create any first page). Edit the files in `wiki/`, not in the wiki itself, as the sync overwrites it.
