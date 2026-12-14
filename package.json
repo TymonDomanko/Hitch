@@ -5,6 +5,7 @@
     "test": "node test/logic.test.js",
     "dev": "wrangler d1 migrations apply hitch --local && wrangler dev",
     "deploy": "wrangler deploy && wrangler d1 migrations apply DB --remote",
+    "deploy:preview": "wrangler deploy --env preview && wrangler d1 migrations apply DB --remote --env preview",
     "deploy:demo": "wrangler deploy --env demo && wrangler d1 migrations apply DB --remote --env demo",
     "dev:demo": "wrangler d1 migrations apply DB --local --env demo && wrangler dev --env demo"
   },
