@@ -218,3 +218,8 @@ The same code can run as a public **demo**: a pretend group that anyone can open
 Everyone also gets a short **guided tour** (Settings → Take the tour). It starts by itself for a new group's admin and for demo visitors.
 
 Run it locally with `npm run dev:demo` and test it with `node test/demo.e2e.js` (port 8788).
+
+## Branches, releases and updates
+- **`main` is the released version.** It is what the live site, the demo and every other group's copy run. Only tested, ready changes reach it.
+- **`develop` is where work happens.** Open pull requests into `develop`; when a batch is ready, open a pull request from `develop` into `main` to release it. Tests run on both.
+- **Other groups' copies update themselves** from `main` every day (`.github/workflows/auto-update.yml`, using `scripts/auto-update.sh`). A copy's own `wrangler.toml` and workflow files are never overwritten, and if an update conflicts with local changes it opens an issue instead. To turn it off, add the repository variable `AUTO_UPDATE` = `false`. Details are on the wiki's Updates page.

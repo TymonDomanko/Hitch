@@ -1,0 +1,34 @@
+name: Update from upstream
+# For groups running their own copy: once a day, pull the latest RELEASED version (the "main" branch of
+# the original project) into this copy. Your own wrangler.toml and workflows are never overwritten.
+# Turn it off: repository Settings → Secrets and variables → Actions → Variables → add AUTO_UPDATE = false.
+on:
+  schedule: [{ cron: '23 3 * * *' }]
+  workflow_dispatch:
+permissions:
+  contents: write
+  issues: write
+jobs:
+  update:
+    # never runs in the original project itself, and can be switched off with AUTO_UPDATE=false
+    if: github.repository != 'TymonDomanko/scout-inventory' && vars.AUTO_UPDATE != 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Pull in the latest release
+        id: up
+        run: |
+          set +e
+          bash scripts/auto-update.sh | tee /tmp/update.log
+          echo "code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+      - name: Tell someone if it needs attention
+        if: steps.up.outputs.code != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -n "$(gh issue list --state open --search 'Update from the original project needs attention in:title' --json number --jq '.[0].number')" ]; then echo "An issue is already open"; exit 0; fi
+          gh issue create --title "Update from the original project needs attention" \
+            --body "The daily update could not be applied automatically. $(tail -n 3 /tmp/update.log)
+
+          If it says there is a conflict, merge https://github.com/TymonDomanko/scout-inventory (main) into this repo by hand (GitHub's 'Sync fork' button does it). " || true

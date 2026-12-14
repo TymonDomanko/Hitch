@@ -34,7 +34,7 @@ Open the address **straight away**: the first person to visit creates the group 
 - **Backups:** Settings → Export, now and then.
 
 ## Getting updates
-Your copy doesn't change by itself. When a new version is released, open your GitHub copy and use **Sync fork** (or merge the upstream repository). If your GitHub copy is connected to Cloudflare, it redeploys automatically after the sync.
+Your copy updates itself every night from the original project's released version (`main`), so you normally don't have to do anything. See [Updates](Updates) for how it works and how to turn it off.
 
 ## Cost
 Cloudflare's free tier is far more than a scout group uses, so the cost is $0. See [Setup](Setup) for limits.
