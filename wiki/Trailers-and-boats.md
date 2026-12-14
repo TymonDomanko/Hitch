@@ -3,7 +3,7 @@
 Set each trailer or boat up as a **numbered item** so every unit has its own page, QR code, history and problems.
 
 1. **Items → + Add item**, set **Type** to **Trailer** or **Boat**, and set the quantity (e.g. 8). Gear items never show any of the vehicle fields.
-2. Trailers and boats are automatically numbered, each with its own page and QR code, and every booking must name a **driver / skipper**. That is recorded on the booking, shown on the card and in overdue emails. Companion items brought along by "also book" get the same name.
+2. Picking a type shows a row for each one with **Rego number**, **VIN** and **Rego expiry**; fill them in right there. Trailers and boats are automatically numbered, each with its own page and QR code, and every booking must name a **driver / skipper**. That is recorded on the booking, shown on the card and in overdue emails. Companion items brought along by "also book" get the same name.
 3. Open a unit (e.g. "Boat trailer #3") → **✎ Details & dates** and enter its **Rego number**, **VIN** and **Rego expiry**. Units with no date set are not blocked.
 4. Optionally add a pre-trip checklist, a service task, purchase details, and "also book" links (a boat → its trailer and safety gear).
 
