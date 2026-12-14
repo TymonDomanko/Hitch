@@ -130,8 +130,47 @@ const putDigest = (env, cfg) => env.DB.prepare("INSERT OR REPLACE INTO meta (key
 const validTz = tz => { try { new Intl.DateTimeFormat('en-CA', { timeZone: tz }); return true; } catch (e) { return false; } };
 const localToday = tz => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const localDow = tz => new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short' }).format(new Date());
+// Which service sends the mail: Google (Gmail API) if its three secrets are set, otherwise Resend, otherwise none.
+const gmailReady = env => !!(env.GMAIL_CLIENT_ID && env.GMAIL_CLIENT_SECRET && env.GMAIL_REFRESH_TOKEN);
+const emailProvider = env => gmailReady(env) ? 'gmail' : env.RESEND_API_KEY ? 'resend' : '';
+const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
+const b64utf8 = str => b64(new TextEncoder().encode(str));
+const wrap76 = s => s.replace(/.{1,76}/g, '$&\r\n').trimEnd();
+const headerSafe = s => String(s).replace(/[\r\n]+/g, ' ').trim();
+// A plain multipart/alternative message (text + html), UTF-8, ready to hand to Gmail as base64url.
+function buildMime({ from, to, subject, text, html }) {
+  const bd = 'si_' + rand(12), h = [];
+  if (from) h.push('From: ' + headerSafe(from));
+  h.push('To: ' + to.map(headerSafe).join(', '), 'Subject: =?UTF-8?B?' + b64utf8(headerSafe(subject)) + '?=', 'MIME-Version: 1.0', 'Content-Type: multipart/alternative; boundary="' + bd + '"');
+  const part = (type, body) => `--${bd}\r\nContent-Type: ${type}; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrap76(b64utf8(body))}\r\n`;
+  return h.join('\r\n') + '\r\n\r\n' + part('text/plain', text) + part('text/html', html) + `--${bd}--\r\n`;
+}
+let gToken = { value: '', exp: 0 }; // a Google access token lasts about an hour; reuse it within this worker instance
+async function googleToken(env) {
+  if (gToken.value && gToken.exp > Date.now() + 60000) return { ok: true, token: gToken.value };
+  let r; try {
+    r = await fetch(env.GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: env.GMAIL_CLIENT_ID, client_secret: env.GMAIL_CLIENT_SECRET, refresh_token: env.GMAIL_REFRESH_TOKEN, grant_type: 'refresh_token' }) });
+  } catch (e) { return { ok: false, error: 'Could not reach Google.' }; }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) return { ok: false, error: 'Google refused the sign-in (' + (j.error_description || j.error || r.status) + '). The refresh token may have been revoked or expired – create a new one and update the GMAIL_REFRESH_TOKEN secret.' };
+  gToken = { value: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 };
+  return { ok: true, token: j.access_token };
+}
+async function sendGmail(env, to, subject, text, html) {
+  const t = await googleToken(env); if (!t.ok) return t;
+  const raw = b64(new TextEncoder().encode(buildMime({ from: env.DIGEST_FROM || '', to, subject, text, html }))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  let r; try { r = await fetch(env.GMAIL_SEND_URL || 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send', { method: 'POST', headers: { authorization: 'Bearer ' + t.token, 'content-type': 'application/json' }, body: JSON.stringify({ raw }) }); }
+  catch (e) { return { ok: false, error: 'Could not reach Google.' }; }
+  if (r.ok) return { ok: true };
+  if (r.status === 401) gToken = { value: '', exp: 0 };
+  const j = await r.json().catch(() => ({}));
+  return { ok: false, error: 'Google refused the email: ' + ((j.error && (j.error.message || j.error.status)) || r.status) };
+}
 async function sendEmail(env, to, subject, text, html) {
-  if (!env.RESEND_API_KEY) return { ok: false, error: 'Email sending is not set up yet (no RESEND_API_KEY secret).' };
+  const p = emailProvider(env);
+  if (p === 'gmail') return sendGmail(env, to, subject, text, html);
+  if (!env.RESEND_API_KEY) return { ok: false, error: 'Email sending is not set up yet (no Google or Resend secrets).' };
   const from = env.DIGEST_FROM || 'Scout Inventory <onboarding@resend.dev>';
   let r; try { r = await fetch(env.RESEND_URL || 'https://api.resend.com/emails', { method: 'POST', headers: { authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ from, to, subject, text, html }) }); }
   catch (e) { return { ok: false, error: 'Could not reach the email service.' }; }
@@ -225,7 +264,7 @@ async function admin(env, user, body, url) {
       }
       return json({ ok: true });
     }
-    case 'digestGet': return json({ ok: true, cfg: await getDigest(env), emailReady: !!env.RESEND_API_KEY, from: env.DIGEST_FROM || '' });
+    case 'digestGet': return json({ ok: true, cfg: await getDigest(env), emailReady: !!emailProvider(env), provider: emailProvider(env), from: env.DIGEST_FROM || '' });
     case 'digestSave': {
       const to = [...new Set((Array.isArray(body.to) ? body.to : String(body.to || '').split(/[\s,;]+/)).map(x => String(x).trim().toLowerCase()).filter(Boolean))];
       if (to.length > 10) return fail('At most 10 email addresses.');
