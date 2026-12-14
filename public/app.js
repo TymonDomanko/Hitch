@@ -41,9 +41,25 @@
     render(); notifyUrgent(); openFromHash();
   }
   const now = new Date();
-  let menuOpen = false, view = 'dashboard', cal = { y: now.getFullYear(), m: now.getMonth(), item: '', cat: '' }, bkTab = 'active', q = '', catf = '';
+  let unitFilter = '', bq = '', menuOpen = false, view = 'dashboard', cal = { y: now.getFullYear(), m: now.getMonth(), item: '', cat: '' }, bkTab = 'active', q = '', catf = '';
 
-  function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2500); }
+  const rehomeToast = () => { const t = $('#toast'); if (t.parentNode !== document.body) document.body.appendChild(t); };
+  document.addEventListener('close', e => { if (e.target.tagName === 'DIALOG') rehomeToast(); }, true); // a toast raised as a dialog closes carries on showing
+  function toast(m) {
+    const t = $('#toast'), host = [$('#cdlg'), $('#dlg')].find(x => x && x.open) || document.body; // an open dialog sits above the page, so the toast has to live inside it
+    if (t.parentNode !== host) host.appendChild(t);
+    t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3200);
+  }
+  // In-app confirmation (replaces the browser's plain OK/Cancel popup). Resolves true/false.
+  function ask(msg, ok) {
+    return new Promise(res => {
+      rehomeToast(); const c = $('#cdlg'), danger = /delete|erase|remove|cancel|replace|discard/i.test(msg);
+      c.innerHTML = `<p style="margin:.2rem 0 1rem;font-size:1.05rem">${esc(msg)}</p><div class="row"><span class="sp"></span><button type="button" id="c-no">Keep it</button><button type="button" id="c-yes" class="pri ${danger ? 'dng2' : ''}">${esc(ok || (danger ? 'Yes, do it' : 'OK'))}</button></div>`;
+      const done = v => { c.onclose = null; if (c.open) c.close(); res(v); };
+      $('#c-no').onclick = () => done(false); $('#c-yes').onclick = () => done(true); c.onclose = () => res(false);
+      c.showModal(); $('#c-no').focus();
+    });
+  }
   const item = id => S.items.find(i => i.id === id);
   const borrowers = () => [...new Set(S.bookings.map(b => b.borrower))].sort();
 
@@ -61,19 +77,25 @@
   document.addEventListener('input', e => { if (e.target.matches && e.target.matches('input[type=date]')) linkDates(document, e.target); });
   document.addEventListener('change', e => { if (e.target.matches && e.target.matches('input[type=date]')) linkDates(document, e.target); });
   function dialog(html, onSubmit) {
-    const d = $('#dlg');
+    const d = $('#dlg'); rehomeToast();
     d.innerHTML = html;
     linkDates(d);
-    d.querySelectorAll('[data-close]').forEach(b => b.onclick = e => { e.preventDefault(); d.close(); });
+    let dirty = false;
+    const tryClose = async () => { if (dirty && !await ask('Discard what you typed?', 'Discard')) return; d.close(); };
+    d.querySelectorAll('[data-close]').forEach(b => b.onclick = e => { e.preventDefault(); tryClose(); });
+    d.oncancel = e => { if (dirty) { e.preventDefault(); tryClose(); } };
+    d.onclick = e => { if (e.target === d) tryClose(); }; // tap the dark area outside to close
     const f = d.querySelector('form');
+    if (f) f.addEventListener('input', () => { dirty = true; });
     if (f && onSubmit) f.onsubmit = async e => {
       e.preventDefault();
-      const btn = f.querySelector('button.pri'); if (btn) btn.disabled = true;
+      const btn = f.querySelector('button.pri'), label = btn && btn.textContent; if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
       const r = await onSubmit(Object.fromEntries(new FormData(f)), f);
-      if (r && r.error) { d.querySelector('.err').textContent = r.error; if (btn) btn.disabled = false; return; }
-      d.close(); render();
+      if (r && r.error) { const er = d.querySelector('.err'); er.textContent = r.error; er.scrollIntoView({ block: 'center', behavior: 'smooth' }); if (btn) { btn.disabled = false; btn.textContent = label; } return; }
+      dirty = false; d.close(); render();
     };
     if (!d.open) d.showModal();
+    const first = d.querySelector('form input:not([type=hidden]):not([type=checkbox]):not([disabled]), form select, form textarea'); if (first && !matchMedia('(pointer:coarse)').matches) first.focus();
   }
   const closeDlg = () => { const d = $('#dlg'); if (d.open) d.close(); };
 
@@ -118,18 +140,20 @@
   function render() {
     if (S) L.migrateBundles(S);
     document.body.classList.toggle('viewer', !!me && me.role === 'viewer');
-    $('#who').innerHTML = me ? `<span class="small">${esc(groupName)} · ${esc(me.name)} <span class="tag">${me.role}</span></span> <button class="signout" data-act="logout">Sign out</button>` : '';
-    if (!me) { menuOpen = false; $('#nav').classList.remove('open'); $('#menubtn').style.visibility = 'hidden'; $('#nav').innerHTML = ''; $('#view').innerHTML = authView(); return; }
+    $('#who').innerHTML = me ? `<span class="small">${esc(groupName)} · ${esc(me.name)} <span class="tag">${me.role}</span></span> <button class="signout" data-act="logout" aria-label="Sign out">Sign out</button>` : '';
+    if (!me) { $('#quickadd').style.display = 'none'; menuOpen = false; $('#nav').classList.remove('open'); $('#menubtn').style.visibility = 'hidden'; $('#nav').innerHTML = ''; $('#view').innerHTML = authView(); return; }
     if (!S) { $('#nav').innerHTML = ''; $('#view').innerHTML = '<p class="muted">Loading…</p>'; return; }
     const al = alertsNow();
     if (!me.email) setTimeout(needEmail, 0);
     const urgent = me.role === 'admin' ? al.filter(a => a.level !== 'info').length : al.filter(a => a.bookingId && a.level !== 'info' && (S.bookings.find(b => b.id === a.bookingId) || {}).createdBy === me.name).length;
     const tabs = [['dashboard', me.role === 'admin' ? 'Dashboard' : 'Home'], ['calendar', 'Calendar'], ['bookings', me.role === 'admin' ? 'Bookings' : 'All bookings'], ['items', 'Items'], ['teams', 'Patrols & Events'], ['maint', 'Maintenance'], ['settings', 'Settings']].filter(([k]) => me.role === 'admin' || !((k === 'maint' && !(me.role === 'leader' && myAccess().maintenance)) || (k === 'teams' && me.role === 'viewer')));
     if (!tabs.some(([k]) => k === view)) view = 'dashboard';
-    $('#nav').classList.toggle('open', menuOpen); $('#menubtn').style.visibility = '';
+    $('#nav').classList.toggle('open', menuOpen); $('#menubtn').style.visibility = ''; $('#quickadd').style.display = can() && S ? '' : 'none';
     $('#menulabel').textContent = (tabs.find(([k]) => k === view) || ['', 'Menu'])[1].replace(/\d+$/, '');
     $('#nav').innerHTML = tabs.map(([k, n]) => `<button data-act="nav" data-v="${k}" class="${view === k ? 'on' : ''}">${n}${k === 'dashboard' && urgent ? `<span class="badge">${urgent}</span>` : ''}</button>`).join('') + '<button class="navout" data-act="logout">Sign out</button>';
+    const foldKey = view === 'settings';
     $('#view').innerHTML = (demoMode ? `<div class="card" style="background:#eef6ff;border-color:#9cc3ee"><div class="row"><span class="sp small">🧪 <b>Demo</b>: example data that resets every night. Email, passwords and team changes are switched off.</span><button class="sm" data-act="tour">Take the tour</button></div></div>` : '') + ({ dashboard, calendar, bookings, items, teams, maint, settings }[view])(al);
+    if (view === 'settings') foldSections();
     tourHl();
     if (!tour && S && !localStorage.getItem('tour-done') && (demoMode || (isAdmin() && !S.items.length))) setTimeout(startTour, 400);
   }
@@ -204,7 +228,7 @@
       <label style="display:flex;gap:.5rem;align-items:center;color:inherit;font-size:.95rem;margin-top:.7rem"><input type="checkbox" name="maintenance" ${t.maintenance ? 'checked' : ''}> <b>Can see Maintenance</b> <span class="muted small">(the tab and its alerts)</span></label>
       <div class="err"></div><div class="row">${id ? '<button type="button" class="dng" id="delteam">Delete</button>' : ''}<span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save</button></div></form>`,
       async (d, f) => call('saveTeam', { id, name: d.name, maintenance: !!d.maintenance, members: [...f.querySelectorAll('.tm:checked')].map(x => x.value) }));
-    const del = $('#delteam'); if (del) del.onclick = async () => { if (!confirm('Delete this team? Its members keep their accounts.')) return; const r = await call('deleteTeam', id); if (r.ok) closeDlg(); };
+    const del = $('#delteam'); if (del) del.onclick = async () => { if (!await ask('Delete this team? Its members keep their accounts.')) return; const r = await call('deleteTeam', id); if (r.ok) closeDlg(); };
   }
   const mineB = b => !!me && b.createdBy === me.name;
   const showMore = {};
@@ -324,11 +348,12 @@
     const f = { active: b => b.status === 'out' || (b.status === 'booked' && b.end >= t),
       overdue: b => (b.status === 'out' && b.end < t) || (b.status === 'booked' && b.end < t),
       past: b => b.status === 'returned' || b.status === 'cancelled' }[bkTab];
-    const xs = S.bookings.filter(f).sort((a, b) => bkTab === 'past' ? b.end.localeCompare(a.end) : a.start.localeCompare(b.start));
-    return `<div class="row"><h2 class="sp">Bookings</h2><button data-act="massbook">+ Mass booking</button><button data-act="newbooking" class="pri">+ New booking</button></div>
-    <div class="row" style="margin:-.3rem 0 .6rem"><button class="sm" data-act="masscheckout">✔ Mass check-out</button><button class="sm" data-act="massreturn">↩ Mass return</button></div>
+    const qq = bq.toLowerCase(), hit = b => !qq || [b.borrower, b.purpose, b.driver, b.createdBy, (item(b.itemId) || {}).name].join(' ').toLowerCase().includes(qq);
+    const xs = S.bookings.filter(f).filter(hit).sort((a, b) => bkTab === 'past' ? b.end.localeCompare(a.end) : a.start.localeCompare(b.start));
+    return `<div class="row"><h2 class="sp">Bookings</h2>${can() ? `<details class="bulk"><summary class="btn">Bulk ▾</summary><div class="menu"><button data-act="massbook">+ Mass booking</button><button data-act="masscheckout">✔ Mass check-out</button><button data-act="massreturn">↩ Mass return</button></div></details><button data-act="newbooking" class="pri">+ New booking</button>` : ''}</div>
+    <input id="bq" type="search" placeholder="Search by person, item, patrol or purpose…" value="${esc(bq)}" style="margin-bottom:.5rem">
     <div class="tabs">${[['active', 'Out & upcoming'], ['overdue', 'Overdue'], ['past', 'History']].map(([k, n]) => `<button data-act="bktab" data-v="${k}" class="${bkTab === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-    ${xs.map(bookingCard).join('') || '<p class="muted">Nothing here.</p>'}`;
+    ${xs.map(bookingCard).join('') || `<div class="card muted">${bq ? 'No bookings match that search.' : bkTab === 'overdue' ? '🎉 Nothing is overdue.' : bkTab === 'past' ? 'No history yet.' : 'No bookings yet. Tap <b>+ New booking</b> to reserve some gear.'}</div>`}`;
   }
   /* who is the booking for: patrol / event / event patrol / someone else */
   let as = {};
@@ -694,7 +719,7 @@
   }
   function bindDel() {
     const b = $('#dlg [data-del]'); if (!b) return;
-    b.onclick = async () => { if (!confirm('Delete this?')) return; const r = await call(b.dataset.del, b.dataset.a, ...(b.dataset.b ? [b.dataset.b] : [])); if (r.ok) closeDlg(); else $('#dlg .err').textContent = r.error; };
+    b.onclick = async () => { if (!await ask('Delete this?')) return; const r = await call(b.dataset.del, b.dataset.a, ...(b.dataset.b ? [b.dataset.b] : [])); if (r.ok) closeDlg(); else $('#dlg .err').textContent = r.error; };
   }
 
   /* categories and printable sheets (e.g. everything for hiking, with blank columns to write patrol names in) */
@@ -783,10 +808,12 @@
       <label id="trackedrow" style="display:${i.kind ? 'none' : 'flex'};gap:.5rem;align-items:center;color:inherit;font-size:.95rem"><input type="checkbox" name="tracked" ${i.tracked ? 'checked' : ''}> <b>Track each one individually</b> <span class="muted small">(numbered #1, #2… each with its own QR code – e.g. bell tents)</span></label>
       <label>Type</label><select name="kind"><option value="" ${i.kind ? '' : 'selected'}>Gear (tents, stoves, etc.)</option><option value="trailer" ${i.kind === 'trailer' ? 'selected' : ''}>Trailer</option><option value="boat" ${i.kind === 'boat' ? 'selected' : ''}>Boat</option></select>
       <div class="small muted" id="kindhint" style="display:${i.kind ? '' : 'none'}">Trailers and boats are tracked one by one. Each has a Rego number, VIN and Rego expiry; one with expired rego can't be booked, and every booking needs a named driver / skipper.</div>
+      <div id="vehunits"></div>
       <div class="two"><div><label>Purchase date (optional)</label><input type="date" name="purchased" value="${esc(i.purchased || '')}"></div>
       <div><label>Value of each one, $ (optional)</label><input name="value" inputmode="decimal" value="${i.value == null ? '' : i.value}" placeholder="e.g. 120.00"></div></div>
       <div class="two"><div><label>Category</label><input name="category" value="${esc(i.category)}" placeholder="Camping, Cooking…" list="catlist"><datalist id="catlist">${categories().map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
       <div><label>Stored at</label><input name="location" value="${esc(i.location)}" placeholder="Shelf / cupboard"></div></div>
+      <details class="more" ${(i.minLevel || i.checklist || (i.needs || []).length || (i.returnStates || []).length || i.notes) ? 'open' : ''}><summary>More options <span class="muted small">(low-stock warning, checklist, also book, states, notes)</span></summary>
       <label>Warn me when fewer than this many are in store (optional; for items with states, only ones ready to go out count)</label><input type="number" name="minLevel" min="0" value="${i.minLevel || 0}">
       <label>Return checklist (one check per line, shown when returned)</label><textarea name="checklist" rows="3" placeholder="All pegs present&#10;No tears or holes&#10;Clean and dry">${esc(i.checklist)}</textarea>
       <label>Also book with this item (optional)</label>
@@ -799,18 +826,35 @@
       <div class="small muted">States listed here can be checked out again as they are. Any other state (e.g. Empty) needs action first – it can't go out until you move it with <b>🔄 Change state</b> (e.g. after refilling). Blank = every state is fine.</div>
       <label>Checklist on return</label><select name="checklistMode"><option value="optional" ${i.checklistRequired ? '' : 'selected'}>Optional – shown as a reminder</option><option value="compulsory" ${i.checklistRequired ? 'selected' : ''}>Compulsory – every line must be marked pass or fail before a return can be confirmed</option></select>
       <label>Notes</label><textarea name="notes" rows="2">${esc(i.notes)}</textarea>
+      </details>
       <div class="err"></div><div class="row">${id ? '<button type="button" class="dng" id="delitem">Delete</button>' : ''}<span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save</button></div></form>`,
       async (d, f) => {
         d.id = id;
         d.needs = [...f.querySelectorAll('.needrow')].filter(r => r.querySelector('.n-item').value).map(r => ({ itemId: r.querySelector('.n-item').value, per: r.querySelector('.n-per').value, both: r.querySelector('.n-both').checked }));
-        const r = await call('saveItem', d); if (r.ok) toast('Saved'); return r;
+        const r = await call('saveItem', d); if (!r.ok) return r;
+        if (d.kind) { const n = Math.max(1, Math.min(40, parseInt(d.total, 10) || 1)), old = r.item.units || {};
+          for (let m = 1; m <= n; m++) { if (d['u' + m + '_reg'] === undefined) continue; const u = old[m] || {};
+            const x = await call('saveUnit', r.item.id, m, { reg: d['u' + m + '_reg'], serial: d['u' + m + '_vin'], note: u.note || '', dates: { 'Rego expiry': d['u' + m + '_exp'] || '' } }); if (!x.ok) return x; } }
+        toast('Saved'); return r;
       });
     const addNeed = () => { const h = document.createElement('div'); h.innerHTML = needRow(id, null); $('#needs').appendChild(h.firstElementChild); };
     $('#addneed').onclick = addNeed;
-    { const ks = $('#dlg select[name=kind]'), tk = $('#dlg input[name=tracked]'); ks.onchange = () => { const v = !!ks.value; $('#kindhint').style.display = v ? '' : 'none'; $('#trackedrow').style.display = v ? 'none' : 'flex'; if (v) tk.checked = true; }; }
+    { const ks = $('#dlg select[name=kind]'), tk = $('#dlg input[name=tracked]'), tot = $('#dlg input[name=total]'), box = $('#vehunits');
+      const val = (n, k) => { const el = box.querySelector(`[name="u${n}_${k}"]`); return el ? el.value : undefined; };
+      const renderVeh = () => {
+        if (!ks.value) { box.innerHTML = ''; return; }
+        const n = Math.max(1, Math.min(40, parseInt(tot.value, 10) || 1)), un = (i.units || {});
+        box.innerHTML = '<h3 style="margin:.8rem 0 .3rem">Each ' + (ks.value === 'boat' ? 'boat' : 'trailer') + '</h3>' + Array.from({ length: n }, (_, k) => k + 1).map(m => { const u = un[m] || {}, g = (key, dflt) => { const v = val(m, key); return v === undefined ? dflt : v; };
+          return `<div class="card" style="margin:.3rem 0"><b>#${m}</b><div class="two"><div><label style="margin-top:.2rem">Rego number</label><input name="u${m}_reg" value="${esc(g('reg', u.reg || ''))}" maxlength="40" placeholder="e.g. 1AB 2CD"></div>
+            <div><label style="margin-top:.2rem">VIN</label><input name="u${m}_vin" value="${esc(g('vin', u.serial || ''))}" maxlength="40"></div></div>
+            <label style="margin-top:.4rem">Rego expiry</label><input type="date" name="u${m}_exp" value="${esc(g('exp', (u.dates || {})['Rego expiry'] || ''))}"></div>`; }).join('');
+      };
+      renderVeh(); tot.addEventListener('input', renderVeh);
+      ks.addEventListener('change', renderVeh);
+      ks.onchange = () => { const v = !!ks.value; $('#kindhint').style.display = v ? '' : 'none'; $('#trackedrow').style.display = v ? 'none' : 'flex'; if (v) tk.checked = true; }; }
     $('#needs').addEventListener('click', e => { if (e.target.matches('.n-del')) e.target.closest('.needrow').remove(); });
     const del = $('#delitem');
-    if (del) del.onclick = async () => { if (!confirm('Delete this item and its booking history?')) return; const r = await call('deleteItem', id); if (r.ok) closeDlg(); else $('#dlg .err').textContent = r.error; };
+    if (del) del.onclick = async () => { if (!await ask('Delete this item and its booking history?')) return; const r = await call('deleteItem', id); if (r.ok) closeDlg(); else $('#dlg .err').textContent = r.error; };
   }
   const money = n => '$' + Number(n).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   // "Bought 12 Mar 2023 · $120.00 each · $1,200.00 for all 10"
@@ -833,7 +877,9 @@
   }
   /* ---------- individually tracked units + QR codes ---------- */
   // Registration / ID shown next to a unit's number, and a tag when a dated requirement has run out or is close.
-  const unitSub = (i, n) => { const u = (i.units || {})[n]; return u && u.reg ? ` <span class="muted small">${esc(u.reg)}</span>` : ''; };
+  const unitSub = (i, n) => { const u = (i.units || {})[n] || {};
+    if (i.kind) { const ex = (u.dates || {})['Rego expiry'], bits = [u.reg ? 'Rego ' + esc(u.reg) : '', u.serial ? 'VIN ' + esc(u.serial) : '', ex ? 'expires ' + fd(ex) : 'no expiry set'].filter(Boolean); return `<div class="small muted" style="font-weight:400">${bits.join(' · ')}</div>`; }
+    return u && u.reg ? ` <span class="muted small">${esc(u.reg)}</span>` : ''; };
   function expTag(i, n) {
     const w = L.expiryWarn(S), dt = ((i.units || {})[n] || {}).dates || {}, t = todayStr();
     const bad = (i.requirements || []).filter(r => dt[r]).map(r => ({ r, d: L.diffDays(t, dt[r]) })).sort((a, b) => a.d - b.d)[0];
@@ -854,9 +900,11 @@
     if (!i.tracked) return '';
     const rows = []; for (let n = 1; n <= i.total; n++) {
       const u = L.unitInfo(S, i, n);
+      if (unitFilter === 'attn' && i.total > 6 && u.state !== 'oos' && !expTag(i, n)) continue;
       rows.push(`<div class="card row" data-act="unit" data-item="${i.id}" data-n="${n}" style="cursor:pointer;padding:.4rem .7rem;margin:.25rem 0"><b class="sp">#${n}${unitSub(i, n)}</b>${expTag(i, n)}${u.state === 'oos' ? `<span class="tag red">🔧 ${esc(u.issues[0].note || 'out of service')}</span>` : u.state === 'out' ? `<span class="tag blu">out – ${esc(u.held.borrower)} (back ${fd(u.held.end)})</span>` : '<span class="tag grn">in store</span>'}</div>`);
     }
-    return `<h3>Each one <span class="small muted">(tap one for its page, scan its QR code to open it on a phone)</span></h3>${rows.join('')}`;
+    const chips = i.total > 6 ? `<div class="tabs">${[['', 'All'], ['attn', 'Needs attention']].map(([k, n]) => `<button class="sm ${unitFilter === k ? 'on' : ''}" data-act="unitfilter" data-v="${k}" data-id="${i.id}">${n}</button>`).join('')}</div>` : '';
+    return `<h3>Each one <span class="small muted">(tap one for its page, scan its QR code to open it on a phone)</span></h3>${chips}${rows.join('') || '<div class="card muted">Nothing needs attention. 🎉</div>'}`;
   }
   const qrUrl = (it, n) => location.origin + '/#' + (n ? `u=${it.id}.${n}` : `i=${it.id}`);
   function qrSvg(url) { const q = qrcode(0, 'M'); q.addData(url); q.make(); return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
@@ -990,6 +1038,17 @@
   }
 
   /* settings */
+  // Settings is long, so every titled section folds away (remembers what you opened while you stay on the page)
+  const openSec = new Set();
+  function foldSections() {
+    const root = $('#view'), kids = [...root.children];
+    let cur = null;
+    for (const el of kids) {
+      if (el.tagName === 'H3') { const t = el.textContent.trim(); cur = document.createElement('details'); cur.className = 'sec'; cur.open = openSec.has(t);
+        const sm = document.createElement('summary'); sm.textContent = t; cur.appendChild(sm); cur.addEventListener('toggle', () => { cur.open ? openSec.add(t) : openSec.delete(t); }); root.replaceChild(cur, el); continue; }
+      if (cur && el.tagName !== 'H2') cur.appendChild(el);
+    }
+  }
   function settings() {
     const perm = 'Notification' in window ? Notification.permission : 'unsupported';
     if (isAdmin() && !admData) loadAdmin();
@@ -1137,23 +1196,28 @@
     },
     retry: () => { bootError = null; render(); boot(); },
     editbooking: e => { const b = S.bookings.find(x => x.id === e.id); if (b) bookingForm(Object.assign({}, b), b); },
-    cancel: async e => { if (!confirm('Cancel this booking?')) return; const r = await call('cancelBooking', e.id); if (r.ok) closeDlg(); else toast(r.error); },
+    cancel: async e => { if (!await ask('Cancel this booking?')) return; const r = await call('cancelBooking', e.id); if (r.ok) closeDlg(); else toast(r.error); },
     return: e => returnForm(e.id),
     sheet: () => sheetForm(),
     unitdetails: e => unitDetailsForm(e.item, parseInt(e.n, 10)),
     newkit: () => kitForm(), editkit: e => kitForm(e.id),
     addkit: () => {
       const k = (S.kits || []).find(x => x.id === $('#mb-kit').value), m = Math.max(1, parseInt($('#mb-kitn').value, 10) || 1); if (!k) return;
-      const short = [];
-      for (const l of k.lines) { const inp = $(`#dlg [name="q_${l.itemId}"]`); if (!inp) continue; const want = (parseInt(inp.value, 10) || 0) + l.qty * m; inp.value = want; inp.dispatchEvent(new Event('input', { bubbles: true })); if ((parseInt(inp.value, 10) || 0) < want) short.push(item(l.itemId).name); }
-      toast(short.length ? `Filled in, but not enough free of: ${short.join(', ')}` : `Filled in ${k.name}${m > 1 ? ' for ' + m + ' patrols' : ''} – change any quantity you like`);
+      const short = [], touched = [];
+      for (const l of k.lines) { const inp = $(`#dlg [name="q_${l.itemId}"]`); if (!inp) continue; const want = (parseInt(inp.value, 10) || 0) + l.qty * m; inp.value = want; inp.dispatchEvent(new Event('input', { bubbles: true })); touched.push(inp); if ((parseInt(inp.value, 10) || 0) < want) short.push(item(l.itemId).name); }
+      const msg = short.length ? `Filled in ${k.name}, but not enough free of: ${short.join(', ')}` : `✔ Filled in ${k.name}${m > 1 ? ' for ' + m + ' patrols' : ''}: ${touched.length} item${touched.length === 1 ? '' : 's'} updated. Change any quantity you like.`;
+      const card = $('#mb-kit').closest('.card'); let note = card.querySelector('.kitmsg'); if (!note) { note = document.createElement('div'); note.className = 'small kitmsg'; note.style.cssText = 'margin-top:.4rem;font-weight:600'; card.appendChild(note); }
+      note.style.color = short.length ? 'var(--amb)' : 'var(--g)'; note.textContent = msg;
+      touched.forEach(inp => { const row = inp.closest('label,.row,.card,div') || inp; row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash'); });
+      toast(short.length ? `Filled in, but not enough free of: ${short.join(', ')}` : `Filled in ${k.name}`);
     },
+    unitfilter: e => { unitFilter = e.v; itemDetail(e.id); },
     editteam: e => teamForm(e.id),
     more: e => { showMore[e.lv] = !showMore[e.lv]; render(); },
     additem: () => itemForm(), edititem: e => itemForm(e.id), item: e => itemDetail(e.id),
     addtask: e => taskForm(e.id), issue: e => issueForm(e.id),
     taskdone: e => textPrompt('Mark task done', 'Notes (optional)', async n => { const r = await call('completeTask', e.item, e.id, n); if (r.ok) toast('Logged – next due date reset'); return r; }),
-    taskdel: async e => { if (!confirm('Remove this regular task?')) return; const r = await call('deleteTask', e.item, e.id); if (r.ok) itemDetail(e.item); else toast(r.error); },
+    taskdel: async e => { if (!await ask('Remove this regular task?')) return; const r = await call('deleteTask', e.item, e.id); if (r.ok) itemDetail(e.item); else toast(r.error); },
     resolve: e => textPrompt('Mark as fixed', 'What was done? (optional)', async n => { const r = await call('resolveIssue', e.item, e.id, n); if (r.ok) toast('Back in service'); return r; }),
     notify: async () => {
       if (prefs.notify) prefs.notify = false;
@@ -1163,7 +1227,7 @@
     },
     authmode: e => { authMode = e.v; history.replaceState(null, '', location.pathname); render(); },
     demologin: async e => { const r = await api('/api/demo', { role: e.role }); if (!r.ok) return toast(r.error); await boot(); },
-    demoreset: async () => { if (!confirm('Put the demo back to the example data?')) return; const r = await api('/api/demo/reset', {}); if (r.ok) { toast('Demo reset'); refresh(); } else toast(r.error); },
+    demoreset: async () => { if (!await ask('Put the demo back to the example data?')) return; const r = await api('/api/demo/reset', {}); if (r.ok) { toast('Demo reset'); refresh(); } else toast(r.error); },
     tour: () => startTour(),
     tournext: () => { if (tour.i >= TOUR.length - 1) return A.tourend(); tour.i++; tourShow(); },
     tourback: () => { tour.i = Math.max(0, tour.i - 1); tourShow(); },
@@ -1196,23 +1260,25 @@
       }),
     copylink: () => { const i = $('#lnk'); i.select(); try { navigator.clipboard.writeText(i.value); toast('Copied'); } catch (e) { document.execCommand('copy'); } },
     revoke: async e => { await api('/api/admin', { action: 'revokeInvite', id: e.id }); loadAdmin(); },
-    rmuser: async e => { if (!confirm('Remove this user? They will be signed out.')) return; const r = await api('/api/admin', { action: 'remove', id: e.id }); if (!r.ok) toast(r.error); loadAdmin(); },
+    rmuser: async e => { if (!await ask('Remove this user? They will be signed out.')) return; const r = await api('/api/admin', { action: 'remove', id: e.id }); if (!r.ok) toast(r.error); loadAdmin(); },
     resetpw: e => dialog('<h2>Reset password</h2><form><label>New temporary password (8+ characters)</label><input name="password" minlength="8" required><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Reset</button></div></form>', async d => { const r = await api('/api/admin', { action: 'resetPassword', id: e.id, password: d.password }); if (r.ok) toast('Password reset – tell them the new one'); return r; }),
     export: () => dl('hitch-' + todayStr() + '.json', JSON.stringify(S, null, 1), 'application/json'),
     import: () => $('#file').click(),
     csv: () => dl('items-' + todayStr() + '.csv', ['Name,Code,Category,Location,Owned,In store,Out,Needs repair,Purchase date,Value each,Total value'].concat(S.items.map(i => { const s = L.stock(i, S.bookings, todayStr()); return [i.name, i.code, i.category, i.location, i.total, s.inStore, s.out, s.oos, i.purchased || '', typeof i.value === 'number' ? i.value.toFixed(2) : '', typeof i.value === 'number' ? L.itemWorth(i).toFixed(2) : ''].map(v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"').join(','); })).join('\n'), 'text/csv'),
     print: () => window.print(),
-    demo: async () => { if (!S.items.length || confirm('Replace the group\'s data with example data?')) { const r = await demo(); if (!r.ok) toast(r.error); } },
-    reset: async () => { if (confirm('Erase ALL items, bookings and history for everyone in the group?')) { const r = await call('replaceState', L.newState()); if (!r.ok) toast(r.error); } },
+    demo: async () => { if (!S.items.length || await ask('Replace the group\'s data with example data?')) { const r = await demo(); if (!r.ok) toast(r.error); } },
+    reset: async () => { if (await ask('Erase ALL items, bookings and history for everyone in the group?')) { const r = await call('replaceState', L.newState()); if (!r.ok) toast(r.error); } },
   };
   function dl(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); }
 
   document.addEventListener('click', e => {
+    if (!e.target.closest('details.bulk')) document.querySelectorAll('details.bulk[open]').forEach(d => { d.open = false; }); else if (e.target.closest('.menu button')) document.querySelectorAll('details.bulk[open]').forEach(d => { d.open = false; });
     const el = e.target.closest('[data-act]'); if (!el) return;
     const inner = e.target.closest('button[data-act]'); const t = inner || el;
     e.preventDefault(); if (A[t.dataset.act]) A[t.dataset.act](t.dataset);
   });
   document.addEventListener('input', e => {
+    if (e.target.id === 'bq') { bq = e.target.value; const p = e.target.selectionStart; render(); const n = $('#bq'); n.focus(); n.setSelectionRange(p, p); }
     if (e.target.id === 'q') { q = e.target.value; const p = e.target.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(p, p); }
     if (e.target.id === 'soon') { prefs.soonDays = Math.max(1, parseInt(e.target.value, 10) || 7); savePrefs(); }
   });
@@ -1232,7 +1298,7 @@
     if (e.target.id === 'calitem') { cal.item = e.target.value; render(); }
     if (e.target.id === 'file' && e.target.files[0]) {
       const r = new FileReader();
-      r.onload = async () => { let j; try { j = JSON.parse(r.result); if (!j.items || !j.bookings) throw 0; } catch (x) { return toast('Not a valid backup file'); } if (!confirm('Replace the group\'s data with this backup?')) return; const res = await call('replaceState', j); toast(res.ok ? 'Imported' : res.error); };
+      r.onload = async () => { let j; try { j = JSON.parse(r.result); if (!j.items || !j.bookings) throw 0; } catch (x) { return toast('Not a valid backup file'); } if (!await ask('Replace the group\'s data with this backup?')) return; const res = await call('replaceState', j); toast(res.ok ? 'Imported' : res.error); };
       r.readAsText(e.target.files[0]); e.target.value = '';
     }
   });
