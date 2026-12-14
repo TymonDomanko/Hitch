@@ -560,6 +560,17 @@ t('purchase date and value', () => {
   const v = L.totalValue(s); assert(v.total >= 79.8 && v.missing >= 1);
   assert.strictEqual(L.saveItem(s, { id: a.id, name: 'Pot', total: 4, value: '' }, T).item.value, null); // can be cleared
 });
+t('teams: admin-made groups of leaders share bookings, and can be given Maintenance', () => {
+  const s = { items: [], bookings: [], patrols: [], events: [], log: [], settings: {} };
+  assert(!L.saveTeam(s, { name: ' ' }, '2026-12-01').ok);
+  const a = L.saveTeam(s, { name: 'Cubs', members: ['Ann', 'Bob', 'Ann'] }, '2026-12-01').team;
+  assert.deepStrictEqual(a.members, ['Ann', 'Bob']); assert(!L.saveTeam(s, { name: 'cubs' }, '2026-12-01').ok);
+  L.saveTeam(s, { name: 'Fixers', members: ['Cy', 'Ann'], maintenance: true }, '2026-12-01');
+  const ac = L.teamAccess(s, 'Ann'); assert(ac.teams.length === 2 && ac.mates.has('Bob') && ac.mates.has('Cy') && ac.maintenance);
+  const bc = L.teamAccess(s, 'Bob'); assert(bc.teams.length === 1 && !bc.mates.has('Cy') && !bc.maintenance);
+  assert(L.teamAccess(s, 'Zed').teams.length === 0);
+  assert(L.deleteTeam(s, a.id, '2026-12-01').ok && !L.deleteTeam(s, a.id, '2026-12-01').ok && s.teams.length === 1);
+});
 t('vehicle type: trailers and boats are numbered, need a driver and carry a Rego expiry; gear is untouched', () => {
   const s = L.emptyState ? L.emptyState() : { items: [], bookings: [], patrols: [], events: [], log: [] };
   const v = L.saveItem(s, { name: 'Box trailer', total: 2, kind: 'trailer' }, '2026-12-01').item;
