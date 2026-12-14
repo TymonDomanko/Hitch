@@ -11,6 +11,7 @@ A shared inventory, booking and maintenance tracker for a scout group. It runs o
 - **[Walkthrough](Walkthrough)**: adding items, booking, checking out and returning, step by step.
 - **[Usage guide](Usage-guide)**: day-to-day use for leaders, admins and viewers.
 - **[Trailers and boats](Trailers-and-boats)**: numbered units, registration and insurance dates, drivers and skippers.
+- **[Updates](Updates)**: how your copy stays up to date, and how to turn it off.
 - **[Troubleshooting](Troubleshooting)**
 
 ## Roles at a glance
