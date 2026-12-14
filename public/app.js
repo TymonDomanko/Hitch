@@ -41,7 +41,7 @@
     render(); notifyUrgent(); openFromHash();
   }
   const now = new Date();
-  let view = 'dashboard', cal = { y: now.getFullYear(), m: now.getMonth(), item: '', cat: '' }, bkTab = 'active', q = '', catf = '';
+  let menuOpen = false, view = 'dashboard', cal = { y: now.getFullYear(), m: now.getMonth(), item: '', cat: '' }, bkTab = 'active', q = '', catf = '';
 
   function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2500); }
   const item = id => S.items.find(i => i.id === id);
@@ -119,13 +119,16 @@
     if (S) L.migrateBundles(S);
     document.body.classList.toggle('viewer', !!me && me.role === 'viewer');
     $('#who').innerHTML = me ? `<span class="small">${esc(groupName)} · ${esc(me.name)} <span class="tag">${me.role}</span></span> <button class="signout" data-act="logout">Sign out</button>` : '';
-    if (!me) { $('#nav').innerHTML = ''; $('#view').innerHTML = authView(); return; }
+    if (!me) { menuOpen = false; $('#nav').classList.remove('open'); $('#menubtn').style.visibility = 'hidden'; $('#nav').innerHTML = ''; $('#view').innerHTML = authView(); return; }
     if (!S) { $('#nav').innerHTML = ''; $('#view').innerHTML = '<p class="muted">Loading…</p>'; return; }
     const al = alertsNow();
     if (!me.email) setTimeout(needEmail, 0);
-    const urgent = al.filter(a => a.level !== 'info').length;
-    const tabs = [['dashboard', 'Dashboard'], ['calendar', 'Calendar'], ['bookings', 'Bookings'], ['items', 'Items'], ['teams', 'Patrols & Events'], ['maint', 'Maintenance'], ['settings', 'Settings']];
-    $('#nav').innerHTML = tabs.map(([k, n]) => `<button data-act="nav" data-v="${k}" class="${view === k ? 'on' : ''}">${n}${k === 'dashboard' && urgent ? `<span class="badge">${urgent}</span>` : ''}</button>`).join('');
+    const urgent = me.role === 'admin' ? al.filter(a => a.level !== 'info').length : al.filter(a => a.bookingId && a.level !== 'info' && (S.bookings.find(b => b.id === a.bookingId) || {}).createdBy === me.name).length;
+    const tabs = [['dashboard', me.role === 'admin' ? 'Dashboard' : 'Home'], ['calendar', 'Calendar'], ['bookings', me.role === 'admin' ? 'Bookings' : 'All bookings'], ['items', 'Items'], ['teams', 'Patrols & Events'], ['maint', 'Maintenance'], ['settings', 'Settings']].filter(([k]) => me.role === 'admin' || !(k === 'maint' || (k === 'teams' && me.role === 'viewer')));
+    if (!tabs.some(([k]) => k === view)) view = 'dashboard';
+    $('#nav').classList.toggle('open', menuOpen); $('#menubtn').style.visibility = '';
+    $('#menulabel').textContent = (tabs.find(([k]) => k === view) || ['', 'Menu'])[1].replace(/\d+$/, '');
+    $('#nav').innerHTML = tabs.map(([k, n]) => `<button data-act="nav" data-v="${k}" class="${view === k ? 'on' : ''}">${n}${k === 'dashboard' && urgent ? `<span class="badge">${urgent}</span>` : ''}</button>`).join('') + '<button class="navout" data-act="logout">Sign out</button>';
     $('#view').innerHTML = (demoMode ? `<div class="card" style="background:#eef6ff;border-color:#9cc3ee"><div class="row"><span class="sp small">🧪 <b>Demo</b>: example data that resets every night. Email, passwords and team changes are switched off.</span><button class="sm" data-act="tour">Take the tour</button></div></div>` : '') + ({ dashboard, calendar, bookings, items, teams, maint, settings }[view])(al);
     tourHl();
     if (!tour && S && !localStorage.getItem('tour-done') && (demoMode || (isAdmin() && !S.items.length))) setTimeout(startTour, 400);
@@ -183,20 +186,42 @@
     if (steps.every(s => s[0])) return '';
     return `<div class="card"><div class="row"><b class="sp">Getting started</b><button data-act="tour">Take the tour</button><button data-act="gshide">Hide</button></div>${steps.map(([ok, t, h]) => `<div style="margin-top:.35rem">${ok ? '✅' : '⬜'} <b>${t}</b>${ok || !h ? '' : `<div class="small muted" style="margin-left:1.5rem">${h}</div>`}</div>`).join('')}</div>`;
   }
-  function dashboard(al) {
-    const t = todayStr();
-    const units = S.items.reduce((a, i) => a + i.total, 0);
-    const out = S.bookings.filter(b => b.status === 'out').reduce((a, b) => a + b.qty - b.returned, 0);
-    const maintN = L.maintenanceList(S.items, t, 14).filter(m => m.state !== 'ok').length;
+  // Dashboard: shows each role only what is theirs to act on. Admins get the whole group; leaders get their own bookings
+  // and anything wrong with them; viewers get a calm read-only summary.
+  const mineB = b => !!me && b.createdBy === me.name;
+  const showMore = {};
+  function alertGroups(als, cap) {
     const groups = [['danger', 'Needs action now'], ['warn', 'Attention'], ['info', 'Coming up']];
-    return `<div class="row"><h2 class="sp">${fd(t)}</h2><button class="pri" data-act="newbooking">+ New booking</button></div>
-    <div class="grid"><div class="stat"><b>${S.items.length}</b><span>item types</span></div><div class="stat"><b>${units}</b><span>total units</span></div>
-    <div class="stat"><b>${out}</b><span>out right now</span></div><div class="stat"><b>${maintN}</b><span>need maintenance</span></div></div>
-    ${gettingStarted()}
-    ${S.items.length || isAdmin() ? '' : `<div class="card">Welcome! Add your first item on the <a href="#" data-act="nav" data-v="items">Items</a> tab, or load example data in <a href="#" data-act="nav" data-v="settings">Settings</a>.</div>`}
-    ${groups.map(([lv, name]) => { const xs = al.filter(a => a.level === lv); return xs.length ? `<h3>${name}</h3>${xs.map(alertHtml).join('')}` : ''; }).join('')}
-    ${S.items.length && !al.length ? '<div class="card">✅ All clear – nothing overdue, nothing needing repair, nothing booked in the next ' + prefs.soonDays + ' days.</div>' : ''}
-    <h3>Recent activity</h3><div class="card small">${S.log.slice(0, 8).map(l => `<div><span class="muted">${fd(l.t)}</span> ${esc(l.msg)}${l.who ? ` <span class="muted">– ${esc(l.who)}</span>` : ''}</div>`).join('') || '<span class="muted">Nothing yet.</span>'}</div>`;
+    return groups.map(([lv, name]) => { const xs = als.filter(a => a.level === lv); if (!xs.length) return '';
+      const open = showMore[lv], shown = open ? xs : xs.slice(0, cap);
+      return `<h3>${name} <span class="muted small">(${xs.length})</span></h3>${shown.map(alertHtml).join('')}${xs.length > cap ? `<button class="sm" data-act="more" data-lv="${lv}">${open ? 'Show less' : 'Show all ' + xs.length}</button>` : ''}`; }).join('');
+  }
+  function dashboard(al) {
+    const t = todayStr(), role = me.role;
+    const head = `<div class="row"><h2 class="sp">${fd(t)}</h2>${can() ? '<button class="pri" data-act="newbooking">+ New booking</button>' : ''}</div>`;
+    if (role === 'admin') {
+      const out = S.bookings.filter(b => b.status === 'out').reduce((a, b) => a + b.qty - b.returned, 0);
+      const units = S.items.reduce((a, i) => a + i.total, 0);
+      return `${head}<div class="small muted" style="margin:.2rem 0 .6rem">${S.items.length} item types · ${units} units · ${out} out right now</div>
+      ${gettingStarted()}
+      ${S.items.length ? '' : `<div class="card">Welcome! Add your first item on the <a href="#" data-act="nav" data-v="items">Items</a> tab, or load example data in <a href="#" data-act="nav" data-v="settings">Settings</a>.</div>`}
+      ${alertGroups(al, 5)}
+      ${S.items.length && !al.length ? '<div class="card">✅ All clear – nothing overdue, nothing needing repair, nothing booked in the next ' + prefs.soonDays + ' days.</div>' : ''}
+      <details style="margin-top:1rem"><summary class="muted small" style="cursor:pointer">Recent activity</summary><div class="card small">${S.log.slice(0, 8).map(l => `<div><span class="muted">${fd(l.t)}</span> ${esc(l.msg)}${l.who ? ` <span class="muted">– ${esc(l.who)}</span>` : ''}</div>`).join('') || '<span class="muted">Nothing yet.</span>'}</div></details>`;
+    }
+    if (role === 'leader') {
+      const mine = S.bookings.filter(b => mineB(b) && (b.status === 'booked' || b.status === 'out')).sort((a, b) => a.start.localeCompare(b.start));
+      const ids = new Set(mine.map(b => b.id));
+      const mineAl = al.filter(a => a.bookingId && ids.has(a.bookingId) && a.level !== 'info');
+      const todo = mine.filter(b => (b.status === 'out' && b.end <= L.addDays(t, 2)) || (b.status === 'booked' && b.start <= L.addDays(t, 2)));
+      return `${head}
+      ${mineAl.length ? `<h3>Needs your attention</h3>${mineAl.map(alertHtml).join('')}` : ''}
+      ${todo.length ? `<h3>Happening soon</h3>${todo.map(bookingCard).join('')}` : ''}
+      <h3>My bookings <span class="muted small">(${mine.length})</span></h3>
+      ${mine.length ? mine.filter(b => !todo.includes(b)).map(bookingCard).join('') || '<p class="muted small">Everything of yours is listed above.</p>' : '<div class="card muted">You have nothing booked. Tap <b>+ New booking</b> to reserve gear, or see the <a href="#" data-act="nav" data-v="calendar">Calendar</a>.</div>'}`;
+    }
+    const soon = S.bookings.filter(b => b.status !== 'cancelled' && b.status !== 'returned' && b.end >= t && b.start <= L.addDays(t, 14)).sort((a, b) => a.start.localeCompare(b.start));
+    return `${head}<h3>Coming up in the next 2 weeks</h3>${soon.map(bookingCard).join('') || '<div class="card muted">Nothing booked.</div>'}`;
   }
 
   /* calendar */
@@ -1013,7 +1038,8 @@
 
   /* ---------- events ---------- */
   const A = {
-    nav: e => { view = e.v; closeDlg(); render(); window.scrollTo(0, 0); },
+    menu: () => { menuOpen = !menuOpen; $('#nav').classList.toggle('open', menuOpen); },
+    nav: e => { menuOpen = false; view = e.v; closeDlg(); render(); window.scrollTo(0, 0); },
     calprev: () => { if (--cal.m < 0) { cal.m = 11; cal.y--; } render(); },
     calnext: () => { if (++cal.m > 11) { cal.m = 0; cal.y++; } render(); },
     caltoday: () => { const n = new Date(); cal.y = n.getFullYear(); cal.m = n.getMonth(); render(); },
@@ -1100,6 +1126,7 @@
       for (const l of k.lines) { const inp = $(`#dlg [name="q_${l.itemId}"]`); if (!inp) continue; const want = (parseInt(inp.value, 10) || 0) + l.qty * m; inp.value = want; inp.dispatchEvent(new Event('input', { bubbles: true })); if ((parseInt(inp.value, 10) || 0) < want) short.push(item(l.itemId).name); }
       toast(short.length ? `Filled in, but not enough free of: ${short.join(', ')}` : `Filled in ${k.name}${m > 1 ? ' for ' + m + ' patrols' : ''} – change any quantity you like`);
     },
+    more: e => { showMore[e.lv] = !showMore[e.lv]; render(); },
     additem: () => itemForm(), edititem: e => itemForm(e.id), item: e => itemDetail(e.id),
     addtask: e => taskForm(e.id), issue: e => issueForm(e.id),
     taskdone: e => textPrompt('Mark task done', 'Notes (optional)', async n => { const r = await call('completeTask', e.item, e.id, n); if (r.ok) toast('Logged – next due date reset'); return r; }),

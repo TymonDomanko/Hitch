@@ -43,3 +43,10 @@ Dashboard alerts cover: booked soon, due back, overdue, booked soon but previous
 - **Email summary** and overdue reminders; **Ready-stock warnings**; **Expiry warnings** (default 60 and 30 days).
 - **Backup / restore** JSON and CSV export; the **activity log** records who did what.
 - Everyone can change their own email under Settings → Change email (required on every account).
+
+## What each role sees
+- **Admins** get the full Dashboard: everything that needs action across the group, in groups of five with "Show all".
+- **Leaders** get a **Home** page with just their own bookings and anything wrong with them. Maintenance is hidden.
+- **Viewers** get a read-only Home listing what is booked in the next two weeks.
+
+On a phone the menu sits along the bottom of the screen, and the calendar shows coloured bars (tap a day for details).
