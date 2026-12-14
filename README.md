@@ -183,3 +183,20 @@ Items already have a **Category** (the item form now suggests the ones you've us
 
 Each item can have a **purchase date** and the **value of each one** in dollars (both optional). The item page shows "Bought 12 Mar 2024 · $349.50 each · $3,495.00 for all 10", the Items tab shows the total equipment value (and how many items have no value entered yet), and the items CSV gets Purchase date, Value each and Total value columns. They're included in backups automatically.
 >>>>>>> e55aa444600e5cbe9f6dc916ea3799f09fd3d500
+
+## Trailers and boats
+
+Set each one up as a **numbered item** so every trailer and boat has its own page, QR code, history and problems:
+1. **Items → + Add item**, e.g. "Boat trailer", quantity 8, tick **Track each one individually**.
+2. **Dated requirements for each one**: type e.g. `Registration, Insurance, Roadworthy`. Each numbered unit then gets its own date for each of these.
+3. Tick **Needs a named driver / skipper**. Every booking of the item must then say who is driving or skippering (it's recorded on the booking and shown on the booking card and in overdue emails). Boats that bring a trailer along with them ("also book") pass the same name to the trailer.
+4. Open a unit (e.g. "Boat trailer #3") → **✎ Details & dates** to enter its registration/ID, serial number and each date. Do this for every unit; units with no date set aren't blocked.
+5. Optionally add a pre-trip checklist, a service task, a purchase date and value, and "also book" links (a boat → its trailer and safety gear).
+
+**What happens with the dates:**
+- A unit whose date runs out **before a booking ends** can't be booked for it. The number "available" simply drops, so with 8 trailers and 2 expired, at most 6 can be booked. Renew it under Details & dates and it's back.
+- Scanning an expired unit's QR code to check it out is refused with the reason.
+- Alerts appear on the dashboard and in the email summary: a heads-up 60 days out, a warning at 30, urgent in the last 7 and when expired. Admins can change the 60 and 30 in Settings → Expiry warnings.
+- Bookings already made before a date runs out are left alone, but they show up as "over-booked" if there will no longer be enough usable units.
+
+Bookings are approved automatically as long as nothing overlaps, so there is no separate approval step.

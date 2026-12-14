@@ -17,10 +17,10 @@ function same(a, b) { if (a.length !== b.length) return false; let r = 0; for (l
 const RANK = { viewer: 0, leader: 1, admin: 2 };
 // operation -> minimum role
 const OPS = {
-  saveItem: 'leader', createBooking: 'leader', createBookings: 'leader', checkOutMany: 'leader', returnMany: 'leader', cancelBooking: 'leader', editBooking: 'leader', setResponsible: 'leader', checkOut: 'leader', returnBooking: 'leader',
+  saveItem: 'leader', createBooking: 'leader', createBookings: 'leader', checkOutMany: 'leader', returnMany: 'leader', cancelBooking: 'leader', editBooking: 'leader', setResponsible: 'leader', saveUnit: 'leader', checkOut: 'leader', returnBooking: 'leader',
   reportIssue: 'leader', reportUnitIssue: 'leader', setLevels: 'leader', moveState: 'leader', scanCheckOut: 'leader', resolveIssue: 'leader', addTask: 'leader', deleteTask: 'leader', completeTask: 'leader',
   saveKit: 'leader', deleteKit: 'leader', savePatrol: 'leader', deletePatrol: 'leader', saveEvent: 'leader', deleteEvent: 'leader', saveEventPatrol: 'leader', moveEventReturn: 'leader', deleteEventPatrol: 'leader',
-  deleteItem: 'admin', setReadyWarn: 'admin', replaceState: 'admin',
+  deleteItem: 'admin', setReadyWarn: 'admin', setExpiryWarn: 'admin', replaceState: 'admin',
 };
 const MAX_JSON = 1800000; // D1 rows are limited to 2 MB
 
