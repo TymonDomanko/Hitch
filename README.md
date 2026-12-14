@@ -27,8 +27,6 @@ You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and No
 git clone https://github.com/<you>/scout-inventory && cd scout-inventory
 npm install
 npx wrangler login
-```
-```bash
 npm run deploy      # publishes the site, creates your database on first run, then applies the schema
 ```
 Wrangler prints your address, e.g. `https://scout-inventory.<your-subdomain>.workers.dev`. Open it: the **first person to visit creates the group and becomes admin**, then invites the other leaders from **Settings → Team**. (Do this yourself right after deploying so nobody else can claim it.)
