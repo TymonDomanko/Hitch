@@ -124,7 +124,7 @@
     const al = alertsNow();
     if (!me.email) setTimeout(needEmail, 0);
     const urgent = me.role === 'admin' ? al.filter(a => a.level !== 'info').length : al.filter(a => a.bookingId && a.level !== 'info' && (S.bookings.find(b => b.id === a.bookingId) || {}).createdBy === me.name).length;
-    const tabs = [['dashboard', me.role === 'admin' ? 'Dashboard' : 'Home'], ['calendar', 'Calendar'], ['bookings', me.role === 'admin' ? 'Bookings' : 'All bookings'], ['items', 'Items'], ['teams', 'Patrols & Events'], ['maint', 'Maintenance'], ['settings', 'Settings']].filter(([k]) => me.role === 'admin' || !(k === 'maint' || (k === 'teams' && me.role === 'viewer')));
+    const tabs = [['dashboard', me.role === 'admin' ? 'Dashboard' : 'Home'], ['calendar', 'Calendar'], ['bookings', me.role === 'admin' ? 'Bookings' : 'All bookings'], ['items', 'Items'], ['teams', 'Patrols & Events'], ['maint', 'Maintenance'], ['settings', 'Settings']].filter(([k]) => me.role === 'admin' || !((k === 'maint' && !(me.role === 'leader' && myAccess().maintenance)) || (k === 'teams' && me.role === 'viewer')));
     if (!tabs.some(([k]) => k === view)) view = 'dashboard';
     $('#nav').classList.toggle('open', menuOpen); $('#menubtn').style.visibility = '';
     $('#menulabel').textContent = (tabs.find(([k]) => k === view) || ['', 'Menu'])[1].replace(/\d+$/, '');
@@ -188,6 +188,24 @@
   }
   // Dashboard: shows each role only what is theirs to act on. Admins get the whole group; leaders get their own bookings
   // and anything wrong with them; viewers get a calm read-only summary.
+  const myAccess = () => L.teamAccess(S, me.name);
+  function teamsCard() {
+    const ts = S.teams || [];
+    return `<h3>Teams</h3><div class="card"><div class="small muted" style="margin-bottom:.4rem">Put leaders in a team so they can see each other's bookings on their Home page. A team can also be given the Maintenance view.</div>
+      ${ts.map(t => `<div class="row" style="padding:.3rem 0;border-top:1px solid var(--bd)"><div class="sp"><b>${esc(t.name)}</b>${t.maintenance ? ' <span class="tag blu">Maintenance</span>' : ''}<div class="small muted">${t.members.length ? esc(t.members.join(', ')) : 'No members yet'}</div></div><button class="sm" data-act="editteam" data-id="${t.id}">Edit</button></div>`).join('') || '<div class="small muted">No teams yet.</div>'}
+      <div class="row" style="margin-top:.5rem"><button class="sm pri" data-act="editteam">+ New team</button></div></div>`;
+  }
+  function teamForm(id) {
+    const t = id ? (S.teams || []).find(x => x.id === id) : { name: '', members: [], maintenance: false };
+    const users = (admData && admData.users || []).filter(u => u.role !== 'viewer');
+    const names = [...new Set([...users.map(u => u.name), ...t.members])];
+    dialog(`<h2>${id ? 'Edit team' : 'New team'}</h2><form><label>Team name</label><input name="name" value="${esc(t.name)}" maxlength="40" placeholder="e.g. Cubs leaders, Maintenance" required>
+      <label>Members</label><div style="max-height:34vh;overflow:auto">${names.map(n => `<label style="display:flex;gap:.5rem;align-items:center;color:inherit;font-size:.95rem;margin:.2rem 0"><input type="checkbox" class="tm" value="${esc(n)}" ${t.members.includes(n) ? 'checked' : ''}> ${esc(n)}</label>`).join('') || '<div class="small muted">No leaders yet.</div>'}</div>
+      <label style="display:flex;gap:.5rem;align-items:center;color:inherit;font-size:.95rem;margin-top:.7rem"><input type="checkbox" name="maintenance" ${t.maintenance ? 'checked' : ''}> <b>Can see Maintenance</b> <span class="muted small">(the tab and its alerts)</span></label>
+      <div class="err"></div><div class="row">${id ? '<button type="button" class="dng" id="delteam">Delete</button>' : ''}<span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save</button></div></form>`,
+      async (d, f) => call('saveTeam', { id, name: d.name, maintenance: !!d.maintenance, members: [...f.querySelectorAll('.tm:checked')].map(x => x.value) }));
+    const del = $('#delteam'); if (del) del.onclick = async () => { if (!confirm('Delete this team? Its members keep their accounts.')) return; const r = await call('deleteTeam', id); if (r.ok) closeDlg(); };
+  }
   const mineB = b => !!me && b.createdBy === me.name;
   const showMore = {};
   function alertGroups(als, cap) {
@@ -210,15 +228,18 @@
       <details style="margin-top:1rem"><summary class="muted small" style="cursor:pointer">Recent activity</summary><div class="card small">${S.log.slice(0, 8).map(l => `<div><span class="muted">${fd(l.t)}</span> ${esc(l.msg)}${l.who ? ` <span class="muted">– ${esc(l.who)}</span>` : ''}</div>`).join('') || '<span class="muted">Nothing yet.</span>'}</div></details>`;
     }
     if (role === 'leader') {
-      const mine = S.bookings.filter(b => mineB(b) && (b.status === 'booked' || b.status === 'out')).sort((a, b) => a.start.localeCompare(b.start));
-      const ids = new Set(mine.map(b => b.id));
-      const mineAl = al.filter(a => a.bookingId && ids.has(a.bookingId) && a.level !== 'info');
+      const acc = myAccess(), live = b => b.status === 'booked' || b.status === 'out';
+      const mine = S.bookings.filter(b => mineB(b) && live(b)).sort((a, b) => a.start.localeCompare(b.start));
+      const mates = S.bookings.filter(b => !mineB(b) && b.createdBy && acc.mates.has(b.createdBy) && live(b)).sort((a, b) => a.start.localeCompare(b.start));
+      const ids = new Set([...mine, ...mates].map(b => b.id));
+      const mineAl = al.filter(a => (a.bookingId && ids.has(a.bookingId) && a.level !== 'info') || (acc.maintenance && ['issue', 'taskOverdue'].includes(a.type)));
       const todo = mine.filter(b => (b.status === 'out' && b.end <= L.addDays(t, 2)) || (b.status === 'booked' && b.start <= L.addDays(t, 2)));
       return `${head}
       ${mineAl.length ? `<h3>Needs your attention</h3>${mineAl.map(alertHtml).join('')}` : ''}
       ${todo.length ? `<h3>Happening soon</h3>${todo.map(bookingCard).join('')}` : ''}
       <h3>My bookings <span class="muted small">(${mine.length})</span></h3>
-      ${mine.length ? mine.filter(b => !todo.includes(b)).map(bookingCard).join('') || '<p class="muted small">Everything of yours is listed above.</p>' : '<div class="card muted">You have nothing booked. Tap <b>+ New booking</b> to reserve gear, or see the <a href="#" data-act="nav" data-v="calendar">Calendar</a>.</div>'}`;
+      ${mine.length ? mine.filter(b => !todo.includes(b)).map(bookingCard).join('') || '<p class="muted small">Everything of yours is listed above.</p>' : '<div class="card muted">You have nothing booked. Tap <b>+ New booking</b> to reserve gear, or see the <a href="#" data-act="nav" data-v="calendar">Calendar</a>.</div>'}
+      ${mates.length ? `<h3>${esc(acc.teams.map(t => t.name).join(', '))} <span class="muted small">(${mates.length})</span></h3>${mates.map(bookingCard).join('')}` : ''}`;
     }
     const soon = S.bookings.filter(b => b.status !== 'cancelled' && b.status !== 'returned' && b.end >= t && b.start <= L.addDays(t, 14)).sort((a, b) => a.start.localeCompare(b.start));
     return `${head}<h3>Coming up in the next 2 weeks</h3>${soon.map(bookingCard).join('') || '<div class="card muted">Nothing booked.</div>'}`;
@@ -979,6 +1000,7 @@
     <div class="card"><label style="margin-top:0">"Coming up" window – warn about bookings and returns within (days) <span class="muted">(this device)</span></label><input type="number" id="soon" min="1" max="60" value="${prefs.soonDays}" style="max-width:120px">
       <label>Browser notifications <span class="muted">(this device)</span></label><div class="row"><span>${prefs.notify && perm === 'granted' ? '<span class="tag grn">on</span>' : '<span class="tag">off</span>'}</span>
       <button data-act="notify">${prefs.notify ? 'Turn off' : 'Turn on'}</button><span class="small muted">Pops up urgent alerts while the page is open.</span></div></div>
+    ${isAdmin() ? teamsCard() : ''}
     ${isAdmin() ? `<h3>Team</h3><div class="card">${admData ? `<table>${admData.users.map(u => `<tr><td>${esc(u.name)}<div class="small ${u.email ? 'muted' : ''}" style="${u.email ? '' : 'color:#b3261e'}">${u.email ? esc(u.email) : 'no email yet'} <a href="#" data-act="setemail" data-id="${u.id}">${u.email ? 'change' : 'set'}</a></div></td><td><select data-role="${u.id}" style="width:auto">${roles(u.role)}</select></td><td style="text-align:right"><button class="sm" data-act="resetpw" data-id="${u.id}">Reset password</button> <button class="sm dng" data-act="rmuser" data-id="${u.id}">Remove</button></td></tr>`).join('')}</table>
       ${admData.invites.length ? `<h3>Pending invites</h3>${admData.invites.map(i => `<div class="row small"><span class="sp">${i.multi ? `shared ${i.role} link (${i.uses} of ${i.max_uses} used)` : i.role} · expires ${fd(L.toISO(new Date(i.expires * 1000)))} · by ${esc(i.created_by)}</span><button class="sm" data-act="revoke" data-id="${i.id}">Revoke</button></div>`).join('')}` : ''}
       <div class="row" style="margin-top:.6rem"><select id="invrole" style="width:auto"><option>leader</option><option>viewer</option><option>admin</option></select><button class="pri" data-act="invite">+ Create invite link</button></div>
@@ -1126,6 +1148,7 @@
       for (const l of k.lines) { const inp = $(`#dlg [name="q_${l.itemId}"]`); if (!inp) continue; const want = (parseInt(inp.value, 10) || 0) + l.qty * m; inp.value = want; inp.dispatchEvent(new Event('input', { bubbles: true })); if ((parseInt(inp.value, 10) || 0) < want) short.push(item(l.itemId).name); }
       toast(short.length ? `Filled in, but not enough free of: ${short.join(', ')}` : `Filled in ${k.name}${m > 1 ? ' for ' + m + ' patrols' : ''} – change any quantity you like`);
     },
+    editteam: e => teamForm(e.id),
     more: e => { showMore[e.lv] = !showMore[e.lv]; render(); },
     additem: () => itemForm(), edititem: e => itemForm(e.id), item: e => itemDetail(e.id),
     addtask: e => taskForm(e.id), issue: e => issueForm(e.id),

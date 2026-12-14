@@ -164,6 +164,7 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
   r = await admin('/api/op', { op: 'createBooking', args: [{ itemId: trl.id, qty: 2, start: today, end: today, borrower: 'Camp' }], today }); assert(!r.ok);
   r = await admin('/api/op', { op: 'createBooking', args: [{ itemId: trl.id, qty: 2, start: today, end: today, borrower: 'Camp', driver: 'Sam' }], today }); assert(!r.ok && /Only 1 of Boat trailer/.test(r.error)); // unit 1's registration ran out in 2020
   r = await admin('/api/op', { op: 'createBooking', args: [{ itemId: trl.id, qty: 1, start: today, end: today, borrower: 'Camp', driver: 'Sam' }], today }); assert(r.ok && r.booking.driver === 'Sam'); ok('trailers: expired unit blocked, driver mandatory');
+  assert(!(await viewer('/api/op', { op: 'saveTeam', args: [{ name: 'Cubs', members: ['Bob'] }], today })).ok); r = await admin('/api/op', { op: 'saveTeam', args: [{ name: 'Cubs', members: ['Bob'], maintenance: true }], today }); assert(r.ok && r.state.teams[0].maintenance); ok('teams: admin only');
   assert(!(await viewer('/api/op', { op: 'setExpiryWarn', args: [60, 30], today })).ok && (await admin('/api/op', { op: 'setExpiryWarn', args: [60, 30], today })).ok); ok('expiry window: admin only');
 console.log(n + ' checks passed');
 })().catch(e => { console.error('FAIL', e); process.exit(1); });

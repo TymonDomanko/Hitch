@@ -766,6 +766,26 @@
   }
   // How far ahead to warn about dates running out: heads-up from `early` days, urgent from `late` days (and always in the last 7).
   const expiryWarn = s => { const w = (s.settings && s.settings.expiryWarn) || {}, early = parseInt(w.early, 10) || 60, late = Math.min(parseInt(w.late, 10) || 30, early); return { early, late }; };
+  // Teams: groups of leaders who can see each other's bookings; a team can also be given the Maintenance view.
+  function saveTeam(s, d, today) {
+    const name = String(d.name || '').trim().replace(/\s+/g, ' ').slice(0, 40); if (!name) return { ok: false, error: 'Give the team a name.' };
+    s.teams = s.teams || [];
+    if (s.teams.some(x => x.id !== d.id && x.name.toLowerCase() === name.toLowerCase())) return { ok: false, error: 'There is already a team with that name.' };
+    const members = [...new Set((Array.isArray(d.members) ? d.members : String(d.members || '').split('\n')).map(x => String(x).trim()).filter(Boolean))].slice(0, 200);
+    let t = d.id && s.teams.find(x => x.id === d.id);
+    if (!t) { t = { id: uid() }; s.teams.push(t); log(s, `Added team ${name}`, today); }
+    Object.assign(t, { name, members, maintenance: d.maintenance === true || d.maintenance === 'on' });
+    return { ok: true, team: t };
+  }
+  function deleteTeam(s, id, today) {
+    const t = (s.teams || []).find(x => x.id === id); if (!t) return { ok: false, error: 'No such team.' };
+    s.teams = s.teams.filter(x => x.id !== id); log(s, `Removed team ${t.name}`, today); return { ok: true };
+  }
+  // The teams a person belongs to, the other people they share bookings with, and whether any team gives them Maintenance.
+  function teamAccess(s, name) {
+    const mine = (s.teams || []).filter(t => (t.members || []).includes(name));
+    return { teams: mine, mates: new Set(mine.flatMap(t => t.members)), maintenance: mine.some(t => t.maintenance) };
+  }
   function setExpiryWarn(s, early, late, today) {
     early = parseInt(early, 10); late = parseInt(late, 10);
     if (!(early >= 1 && early <= 365) || !(late >= 1 && late <= 365)) return { ok: false, error: 'Enter whole numbers of days between 1 and 365.' };
@@ -868,11 +888,12 @@
     saveUnit(s, trl.id, 2, { reg: 'TRL-102', serial: '6T9BT2019K1000102', note: '', dates: { 'Rego expiry': a(12) } }, t);
     saveUnit(s, trl.id, 3, { reg: 'TRL-103', serial: '6T9BT2019K1000103', note: '', dates: { 'Rego expiry': a(-5) } }, t); // expired: can't be booked
     createBooking(s, { itemId: trl.id, qty: 1, start: a(6), end: a(8), borrower: 'Explorers', purpose: 'Sailing day', driver: 'Pat Lee' }, a(-30));
+    saveTeam(s, { name: 'Maintenance crew', members: ['Demo Leader'], maintenance: true }, t);
     s.bookings.filter(b => b.status === 'booked').slice(0, 3).forEach(b => { b.createdBy = 'Demo Leader'; }); // so the demo leader's Home has something to show
     return s;
   }
 
-  const api = { demoState, saveUnit, setExpiryWarn, expiryWarn, expiredReqs, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, parseStates, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, companions, maxBookable, checklistLines, FAR, toISO, parse, addDays, diffDays, uid, newState, oos, holding, peak, available, stock,
+  const api = { saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, expiredReqs, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, parseStates, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, companions, maxBookable, checklistLines, FAR, toISO, parse, addDays, diffDays, uid, newState, oos, holding, peak, available, stock,
     overdueReminder, taskDue, maintenanceList, alerts, saveItem, deleteItem, createBooking, createBookings, cancelBooking, editBooking, checkOut, checkOutMany, returnMany,
     returnBooking, reportIssue, resolveIssue, addTask, deleteTask, completeTask,
     savePatrol, deletePatrol, saveEvent, deleteEvent, saveEventPatrol, deleteEventPatrol, moveEventReturn, labelFor, membersFor, parseMembers };

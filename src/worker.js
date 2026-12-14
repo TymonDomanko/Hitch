@@ -20,7 +20,7 @@ const OPS = {
   saveItem: 'leader', createBooking: 'leader', createBookings: 'leader', checkOutMany: 'leader', returnMany: 'leader', cancelBooking: 'leader', editBooking: 'leader', setResponsible: 'leader', saveUnit: 'leader', checkOut: 'leader', returnBooking: 'leader',
   reportIssue: 'leader', reportUnitIssue: 'leader', setLevels: 'leader', moveState: 'leader', scanCheckOut: 'leader', resolveIssue: 'leader', addTask: 'leader', deleteTask: 'leader', completeTask: 'leader',
   saveKit: 'leader', deleteKit: 'leader', savePatrol: 'leader', deletePatrol: 'leader', saveEvent: 'leader', deleteEvent: 'leader', saveEventPatrol: 'leader', moveEventReturn: 'leader', deleteEventPatrol: 'leader',
-  deleteItem: 'admin', setReadyWarn: 'admin', setExpiryWarn: 'admin', replaceState: 'admin',
+  deleteItem: 'admin', setReadyWarn: 'admin', setExpiryWarn: 'admin', saveTeam: 'admin', deleteTeam: 'admin', replaceState: 'admin',
 };
 const MAX_JSON = 1800000; // D1 rows are limited to 2 MB
 const DEMO_MAX_JSON = 400000; // the public demo is kept small

@@ -1,5 +1,5 @@
 // Offline cache: bump VERSION when files change so installed copies update.
-const VERSION = 'v39';
+const VERSION = 'v40';
 const FILES = ['./', 'index.html', 'style.css', 'qrcode.js', 'logic.js', 'app.js', 'manifest.webmanifest', 'logo-white.png', 'icon-192.png', 'icon-512.png', 'favicon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())));
