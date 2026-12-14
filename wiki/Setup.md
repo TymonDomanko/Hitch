@@ -3,7 +3,7 @@
 ## How this group's copy is set up
 - The code lives in the private GitHub repo `TymonDomanko/scout-inventory` (default branch `main`).
 - It is hosted on Cloudflare: a Worker (`src/worker.js`) serves the API and the static site in `public/`, and a D1 database (binding `DB`) holds all data.
-- GitHub Actions ("Test & deploy", `.github/workflows/deploy.yml`) runs the tests on every push and pull request. On every push to `main` it then runs `npm run deploy`, which applies any new database migrations (`wrangler d1 migrations apply --remote`) and publishes the Worker (`wrangler deploy`).
+- GitHub Actions ("Test & deploy", `.github/workflows/deploy.yml`) runs the tests on every push and pull request. On every push to `main` it then runs `npm run deploy`, which publishes the Worker (`wrangler deploy`, creating the D1 database on the first run) and then applies any new database migrations (`wrangler d1 migrations apply DB --remote`).
 - The deploy step needs two GitHub repository secrets, `CLOUDFLARE_API_TOKEN` (template "Edit Cloudflare Workers", plus **D1: Edit**) and `CLOUDFLARE_ACCOUNT_ID`. If the token is missing the deploy step is skipped rather than failing.
 - Changes are made on a branch, opened as a pull request, and merged to `main`; the merge is what releases it. After a merge, check the **deploy** job succeeded in the Actions tab.
 - A daily cron (`0 20 * * *` = 6am AEST / 7am AEDT, set in `wrangler.toml`) sends the email summary and overdue reminders.
@@ -15,11 +15,7 @@ You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and No
 git clone https://github.com/<you>/scout-inventory && cd scout-inventory
 npm install
 npx wrangler login
-npx wrangler d1 create scout-inventory      # prints a database_id
-```
-Paste that `database_id` into `wrangler.toml`, then:
-```bash
-npm run deploy
+npm run deploy      # publishes the site, creates your database on first run, applies the schema
 ```
 Wrangler prints the address, e.g. `https://scout-inventory.<subdomain>.workers.dev`.
 
