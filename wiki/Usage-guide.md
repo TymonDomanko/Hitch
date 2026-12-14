@@ -62,3 +62,6 @@ Open any numbered unit (a tent, trailer or boat) to see its **History**: every b
 
 ## First-time tour
 Every new user gets a short tour on their first visit, showing only what their role can do. Retake it from Settings.
+
+## Calendar
+Each booking is one bar that runs across all of its days (and carries on into the next week), named like **Scout hike - Booked**, **Scout hike - Checked out** or **Scout hike - Returned**. Everything booked for the same name and dates is one bar. Tap the bar to see the items in it, or tap a day to see everything on that day. **Add to my calendar** creates a [calendar feed](Calendar-feed) for your own phone calendar, pre-set to the category you are viewing.

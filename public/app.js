@@ -291,29 +291,43 @@
     const offset = (first.getDay() + 6) % 7;
     const start = new Date(cal.y, cal.m, 1 - offset);
     const maint = L.maintenanceList(S.items, t, 9999).filter(m => m.kind === 'task');
-    let cells = '';
-    for (let i = 0; i < 42; i++) {
-      const d = new Date(start); d.setDate(start.getDate() + i);
-      const ds = L.toISO(d);
-      if (i >= 35 && d.getMonth() !== cal.m) break;
-      const bs = S.bookings.filter(b => b.status !== 'cancelled' && b.start <= ds && b.end >= ds && calShows(b.itemId));
-      const ms = maint.filter(m => m.due === ds && calShows(m.item.id));
-      const chips = bs.map(b => {
-        const cls = b.status === 'returned' ? 'returned' : b.status === 'out' ? (b.end < t ? 'overdue' : 'out') : 'booked';
-        return `<span class="chip ${cls}" title="${esc(b.borrower)}">${b.qty}× ${esc((item(b.itemId) || {}).name)} · ${esc(b.borrower)}</span>`;
-      }).concat(ms.map(m => `<span class="chip maint">🔧 ${esc(m.item.name)}</span>`));
-      cells += `<div class="d ${d.getMonth() !== cal.m ? 'o' : ''} ${ds === t ? 't' : ''}" data-act="day" data-d="${ds}"><div class="n">${d.getDate()}</div>${chips.slice(0, 3).join('')}${chips.length > 3 ? `<span class="chip returned">+${chips.length - 3} more</span>` : ''}</div>`;
+    const evs = L.bookingEvents(S, (b, it) => calShows(it.id));
+    // Month as week rows. Each booking is one bar that runs across all its days (and wraps onto the next week), like a normal calendar.
+    let weeks = '';
+    for (let w = 0; w < 6; w++) {
+      const ws = L.toISO(new Date(start.getFullYear(), start.getMonth(), start.getDate() + w * 7)), we = L.addDays(ws, 6);
+      { const wsd = L.parse(ws); if (w >= 4 && wsd.getFullYear() * 12 + wsd.getMonth() > cal.y * 12 + cal.m) break; }
+      const items = evs.filter(g => g.start <= we && g.end >= ws).map(g => ({ g, s: g.start > ws ? g.start : ws, e: g.end < we ? g.end : we }))
+        .concat(maint.filter(m => m.due >= ws && m.due <= we && calShows(m.item.id)).map(m => ({ m, s: m.due, e: m.due })))
+        .sort((x, y) => x.s.localeCompare(y.s) || (y.e > x.e ? 1 : y.e < x.e ? -1 : 0));
+      const lanes = []; // lane -> last column used
+      for (const it of items) { it.c0 = L.diffDays(ws, it.s); it.c1 = L.diffDays(ws, it.e); let l = lanes.findIndex(end => end < it.c0); if (l < 0) { l = lanes.length; lanes.push(-1); } lanes[l] = it.c1; it.lane = l; }
+      const rows = Math.max(3, lanes.length);
+      let h = '';
+      for (let c = 0; c < 7; c++) { const d = L.parse(L.addDays(ws, c)), ds = L.toISO(d);
+        h += `<div class="bg ${d.getMonth() !== cal.m ? 'o' : ''} ${ds === t ? 't' : ''}" data-act="day" data-d="${ds}" style="grid-column:${c + 1};grid-row:1/-1"></div><div class="n ${d.getMonth() !== cal.m ? 'o' : ''}" style="grid-column:${c + 1};grid-row:1">${d.getDate()}</div>`; }
+      for (const it of items) {
+        const row = 2 + it.lane, col = `grid-column:${it.c0 + 1}/${it.c1 + 2};grid-row:${row}`;
+        if (it.m) { h += `<span class="ev maint" data-act="day" data-d="${it.s}" style="${col}">🔧 ${esc(it.m.item.name)}</span>`; continue; }
+        const g = it.g, cls = g.status === 'returned' ? 'returned' : g.status === 'out' ? (g.end < t ? 'overdue' : 'out') : 'booked';
+        h += `<span class="ev ${cls} ${g.start < ws ? 'cl' : ''} ${g.end > we ? 'cr' : ''}" data-act="event" data-k="${esc(g.key)}" title="${esc(g.title + ': ' + g.rows.map(r => r.b.qty + '× ' + r.it.name).join(', '))}" style="${col}">${esc(g.title)}</span>`;
+      }
+      weeks += `<div class="wk" style="--rows:${rows};grid-template-rows:1.5rem repeat(${rows},1.45rem) .3rem">${h}</div>`;
     }
     return `<div class="row"><button data-act="calprev">‹</button><h2 class="sp" style="text-align:center">${first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</h2><button data-act="calnext">›</button><button data-act="caltoday">Today</button></div>
     <div class="row" style="margin:.4rem 0">${categories().length ? `<select id="calcat" style="max-width:170px"><option value="">All categories</option>${categories().map(c => `<option ${cal.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="__none__" ${cal.cat === '__none__' ? 'selected' : ''}>(none)</option></select>` : ''}<select id="calitem" style="max-width:260px"><option value="">All items</option>${S.items.filter(i => inCat(i, cal.cat)).map(i => `<option value="${i.id}" ${cal.item === i.id ? 'selected' : ''}>${esc(i.name)}</option>`).join('')}</select>
-    <span class="chip booked">booked</span><span class="chip out">out</span><span class="chip overdue">overdue</span><span class="chip returned">returned</span><span class="chip maint">🔧 maintenance due</span><span class="sp"></span><button class="pri" data-act="newbooking">+ New booking</button></div>
-    <div class="cal">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div class="h">${d}</div>`).join('')}${cells}</div>`;
+    <span class="chip booked">Booked</span><span class="chip out">Checked out</span><span class="chip overdue">overdue</span><span class="chip returned">Returned</span><span class="chip maint">🔧 maintenance due</span><span class="sp"></span><button data-act="feeddlg" title="Show these bookings in Google, Apple or Outlook calendar">📅 Add to my calendar</button><button class="pri" data-act="newbooking">+ New booking</button></div>
+    <div class="cal"><div class="calh">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div class="h">${d}</div>`).join('')}</div>${weeks}</div>`;
+  }
+  function eventDialog(key) {
+    const g = L.bookingEvents(S).find(x => x.key === key); if (!g) return toast('That booking has changed.');
+    dialog(`<h2>${esc(g.title)}</h2><div class="small muted" style="margin-bottom:.4rem">${fd(g.start)} → ${fd(g.end)}</div>${g.rows.map(r => bookingCard(r.b)).join('')}<div class="row"><button class="pri" data-act="newbooking" data-d="${g.start}">+ Book something</button><span class="sp"></span><button data-close>Close</button></div>`);
   }
   function dayDialog(ds) {
     const t = todayStr();
-    const bs = S.bookings.filter(b => b.status !== 'cancelled' && b.start <= ds && b.end >= ds && calShows(b.itemId));
+    const gs = L.bookingEvents(S, (b, it) => calShows(it.id)).filter(g => g.start <= ds && g.end >= ds);
     const ms = L.maintenanceList(S.items, t, 9999).filter(m => m.kind === 'task' && m.due === ds && calShows(m.item.id));
-    dialog(`<h2>${fd(ds)}</h2>${bs.map(bookingCard).join('') || '<p class="muted">No bookings.</p>'}
+    dialog(`<h2>${fd(ds)}</h2>${gs.map(g => `<div style="margin:.6rem 0"><div class="row"><b class="sp">${esc(g.title)}</b><span class="small muted">${fd(g.start)} → ${fd(g.end)}</span></div>${g.rows.map(r => bookingCard(r.b)).join('')}</div>`).join('') || '<p class="muted">No bookings.</p>'}
       ${ms.map(m => `<div class="card">🔧 ${esc(m.item.name)}: ${esc(m.task.name)} due</div>`).join('')}
       <div class="row"><button class="pri" data-act="newbooking" data-d="${ds}">+ Book something</button><span class="sp"></span><button data-close>Close</button></div>`);
   }
@@ -1074,19 +1088,26 @@
     <div class="small muted" style="margin-top:.5rem">“Use of the stock” is the share of all the days in this period that an item's units were out or booked. Only collected (out or returned) bookings count.</div>`;
   }
   /* calendar (iCal) feeds */
-  async function loadFeeds() { feedData = { loading: true, feeds: [] }; const r = await api('/api/feeds', { action: 'list' }); feedData = r.ok ? r : { feeds: [], error: r.error }; if (view === 'settings') render(); }
+  async function loadFeeds() { feedData = { loading: true, feeds: [] }; const r = await api('/api/feeds', { action: 'list' }); feedData = r.ok ? r : { feeds: [], error: r.error }; if ($('#feedwrap') && $('#dlg').open) drawFeedDialog(); else if (view === 'settings') render(); }
+  let feedPref = '';
+  function feedDialog() {
+    feedPref = cal.cat && cal.cat !== '__none__' ? cal.cat : '';
+    if (!feedData) loadFeeds(); drawFeedDialog();
+  }
+  function drawFeedDialog() { dialog(`<h2>📅 Calendar feed</h2><div id="feedwrap" style="max-height:75vh;overflow:auto">${feedsCard(feedPref, true)}</div><div class="row" style="margin-top:.6rem"><span class="sp"></span><button data-close>Close</button></div>`); }
   const feedUrl = t => location.origin + '/cal/' + t + '.ics';
-  function feedsCard() {
-    if (!feedData || feedData.loading) return '<h3>Calendar feed (iCal)</h3><div class="card muted small">Loading…</div>';
+  function feedsCard(pref, bare) {
+    const h3 = bare ? '' : '<h3>Calendar feed (iCal)</h3>';
+    if (!feedData || feedData.loading) return h3 + '<div class="card muted small">Loading…</div>';
     const cats = categories(), hasNone = S.items.some(i => !(i.category || '').trim());
-    return `<h3>Calendar feed (iCal)</h3><div class="card"><p class="small muted" style="margin-top:0">Show the group's bookings in Google Calendar, Apple Calendar or Outlook. Each booking becomes one event named like <b>Scout hike - Checked out</b>, with the items listed in the description. The link is private: anyone who has it can see the bookings, so don't share it.</p>
+    return `${h3}<div class="card" id="feedbox"><p class="small muted" style="margin-top:0">Show the group's bookings in Google Calendar, Apple Calendar or Outlook. Each booking becomes one event named like <b>Scout hike - Checked out</b>, with the items listed in the description. The link is private: anyone who has it can see the bookings, so don't share it.</p>
       ${(feedData.feeds || []).map(f => `<div class="card" style="margin:.4rem 0"><div class="row"><b class="sp">${esc(f.label || (f.cats.length ? 'Some categories' : 'Everything'))}</b><button class="sm" data-act="feedcopy" data-t="${f.token}">Copy link</button><button class="sm dng" data-act="feeddel" data-t="${f.token}">Delete</button></div>
         <div class="small muted">${f.cats.length ? esc(f.cats.map(c => c === '__none__' ? 'No category' : c).join(', ')) : 'All categories'}</div><input readonly value="${esc(feedUrl(f.token))}" onclick="this.select()" style="margin-top:.3rem;font-size:.8rem"></div>`).join('') || '<div class="small muted">No links yet.</div>'}
       <div class="card" style="margin:.6rem 0 0;background:#f7faf8"><b>New link</b>
         <label>Name (optional)</label><input id="fd-label" maxlength="40" placeholder="e.g. Camping gear, Boats">
-        <label style="display:flex;gap:.5rem;align-items:center;color:inherit"><input type="radio" name="fd-all" value="all" checked> All categories</label>
-        <label style="display:flex;gap:.5rem;align-items:center;color:inherit"><input type="radio" name="fd-all" value="some"> Only these:</label>
-        <div id="fd-cats" style="margin-left:1.5rem">${cats.map(c => `<label style="display:flex;gap:.5rem;align-items:center;color:inherit;margin:.1rem 0"><input type="checkbox" class="fdc" value="${esc(c)}"> ${esc(c)}</label>`).join('')}${hasNone ? '<label style="display:flex;gap:.5rem;align-items:center;color:inherit;margin:.1rem 0"><input type="checkbox" class="fdc" value="__none__"> No category</label>' : ''}${cats.length || hasNone ? '' : '<span class="small muted">No categories yet.</span>'}</div>
+        <label style="display:flex;gap:.5rem;align-items:center;color:inherit"><input type="radio" name="fd-all" value="all" ${pref ? '' : 'checked'}> All categories</label>
+        <label style="display:flex;gap:.5rem;align-items:center;color:inherit"><input type="radio" name="fd-all" value="some" ${pref ? 'checked' : ''}> Only these:</label>
+        <div id="fd-cats" style="margin-left:1.5rem">${cats.map(c => `<label style="display:flex;gap:.5rem;align-items:center;color:inherit;margin:.1rem 0"><input type="checkbox" class="fdc" value="${esc(c)}" ${pref === c ? 'checked' : ''}> ${esc(c)}</label>`).join('')}${hasNone ? '<label style="display:flex;gap:.5rem;align-items:center;color:inherit;margin:.1rem 0"><input type="checkbox" class="fdc" value="__none__"> No category</label>' : ''}${cats.length || hasNone ? '' : '<span class="small muted">No categories yet.</span>'}</div>
         <div class="err" id="fd-err"></div><button class="pri" data-act="feednew" style="margin-top:.4rem">Create link</button></div>
       <details style="margin-top:.6rem"><summary class="small">How to add it to your calendar</summary><div class="small muted" style="margin-top:.3rem"><b>Google Calendar:</b> Other calendars (+) → From URL → paste the link. Google can take several hours to refresh.<br><b>Apple Calendar:</b> File → New Calendar Subscription.<br><b>Outlook:</b> Add calendar → Subscribe from web.<br>Use "Copy link", not a download, so it keeps updating.</div></details></div>`;
   }
@@ -1272,6 +1293,8 @@
     repcsv: () => { const r = L.usageReport(S, todayStr(), repDays), q = v => '"' + String(v).replace(/"/g, '""') + '"';
       const csv = ['Item,Category,Owned,Bookings,Unit-days used,Use %,Late returns,Problems,Last used'].concat(r.rows.map(x => [q(x.name), q(x.category), x.total, x.bookings, x.unitDays, x.util, x.late, x.issues, x.lastUsed].join(','))).join('\n');
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'usage-' + todayStr() + '.csv'; a.click(); },
+    feeddlg: () => feedDialog(),
+    event: e => eventDialog(e.k),
     feedcopy: async e => { try { await navigator.clipboard.writeText(feedUrl(e.t)); toast('Link copied'); } catch (x) { toast('Select the link and copy it'); } },
     feeddel: async e => { if (!await ask('Delete this calendar link? Calendars using it will stop updating.', 'Delete')) return; const r = await api('/api/feeds', { action: 'delete', token: e.t }); if (r.ok) loadFeeds(); else toast(r.error); },
     feednew: async () => { const some = document.querySelector('input[name=fd-all]:checked').value === 'some', cats = some ? [...document.querySelectorAll('.fdc:checked')].map(x => x.value) : [];
