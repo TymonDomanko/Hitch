@@ -688,12 +688,12 @@ t('an expired rego takes that unit out of "in store" today', () => {
 t('boats can be unregistered (canoes, sailing boats); motorboats and trailers still need rego', () => {
   const s = L.newState(), T = '2026-12-01';
   const c = L.saveItem(s, { name: 'Canoe', total: 2, kind: 'boat', noRego: true }, T).item, m = L.saveItem(s, { name: 'Motorboat', total: 1, kind: 'boat' }, T).item, tr = L.saveItem(s, { name: 'Trailer', total: 1, kind: 'trailer', noRego: true }, T).item;
-  assert.deepStrictEqual(c.requirements, []); assert(c.noRego && c.tracked && c.needsDriver);
+  assert.deepStrictEqual(c.requirements, []); assert(c.noRego && !c.tracked && !c.needsDriver);
   assert.deepStrictEqual(m.requirements, ['Rego expiry']); assert(!m.noRego); assert.deepStrictEqual(tr.requirements, ['Rego expiry']);
   assert(!L.renewRegos(s, [{ itemId: c.id, n: 1, date: '2027-01-01' }], T).ok);
-  assert(!L.createBooking(s, { itemId: c.id, qty: 1, start: '2026-12-05', end: '2026-12-06', borrower: 'X' }, T).ok); // still needs a skipper
-  assert(L.createBooking(s, { itemId: c.id, qty: 1, start: '2026-12-05', end: '2026-12-06', borrower: 'X', driver: 'Jo' }, T).ok);
-  L.saveItem(s, { id: c.id, name: 'Canoe', total: 2, kind: 'boat' }, T); assert(c.noRego); // editing without saying keeps it unregistered
-  L.saveItem(s, { id: c.id, name: 'Canoe', total: 2, kind: 'boat', noRego: false }, T); assert(!c.noRego && c.requirements.length === 1);
+  assert(L.createBooking(s, { itemId: c.id, qty: 1, start: '2026-12-05', end: '2026-12-06', borrower: 'X' }, T).ok); // no skipper needed
+  assert(!L.createBooking(s, { itemId: m.id, qty: 1, start: '2026-12-05', end: '2026-12-06', borrower: 'X' }, T).ok); // motorboats still do
+  L.saveItem(s, { id: c.id, name: 'Canoe', total: 2, kind: 'boat' }, T); assert(c.noRego && !c.needsDriver); // editing without saying keeps it unregistered
+  L.saveItem(s, { id: c.id, name: 'Canoe', total: 2, kind: 'boat', noRego: false }, T); assert(!c.noRego && c.requirements.length === 1 && c.needsDriver && c.tracked);
 });
 console.log(n + ' tests passed');

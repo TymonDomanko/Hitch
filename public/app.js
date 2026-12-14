@@ -860,10 +860,10 @@
       <label>Name (this is how it's tracked)</label><input name="name" value="${esc(i.name)}" required>
       <div class="two"><div><label>Code (optional)</label><input name="code" value="${esc(i.code)}" placeholder="e.g. TNT-01"></div>
       <div><label>Quantity owned</label><input type="number" name="total" min="1" value="${i.total || 1}"></div></div>
-      <label id="trackedrow" style="display:${i.kind ? 'none' : 'flex'};gap:.5rem;align-items:center;color:inherit;font-size:.95rem"><input type="checkbox" name="tracked" ${i.tracked ? 'checked' : ''}> <b>Track each one individually</b> <span class="muted small">(numbered #1, #2… each with its own QR code – e.g. bell tents)</span></label>
+      <label id="trackedrow" style="display:${isReg(i) ? 'none' : 'flex'};gap:.5rem;align-items:center;color:inherit;font-size:.95rem"><input type="checkbox" name="tracked" ${i.tracked ? 'checked' : ''}> <b>Track each one individually</b> <span class="muted small">(numbered #1, #2… each with its own QR code – e.g. bell tents)</span></label>
       <label>Type</label><select name="kind"><option value="" ${i.kind ? '' : 'selected'}>Gear (tents, stoves, etc.)</option><option value="trailer" ${i.kind === 'trailer' ? 'selected' : ''}>Trailer</option><option value="boat" ${i.kind === 'boat' ? 'selected' : ''}>Boat</option></select>
-      <label id="regorow" style="display:${i.kind === 'boat' ? 'flex' : 'none'};gap:.5rem;align-items:center;color:inherit;font-size:.95rem"><input type="checkbox" name="rego" ${i.noRego ? '' : 'checked'}> <b>Needs registration (rego)</b> <span class="muted small">– motorboats yes; canoes and sailing boats no</span></label>
-      <div class="small muted" id="kindhint" style="display:${i.kind ? '' : 'none'}">Trailers and boats are tracked one by one. Registered ones (trailers, motorboats) have a Rego number, VIN and Rego expiry, and one with expired rego can't be booked. Every booking needs a named driver / skipper.</div>
+      <label id="regorow" style="display:${i.kind === 'boat' ? 'flex' : 'none'};gap:.5rem;align-items:center;color:inherit;font-size:.95rem"><input type="checkbox" name="rego" ${i.noRego ? '' : 'checked'}> <b>Needs registration (rego)</b> <span class="muted small">– motorboats yes. Canoes and sailing boats: no rego, no skipper needed, treated like normal gear.</span></label>
+      <div class="small muted" id="kindhint" style="display:${isReg(i) ? '' : 'none'}">Trailers and boats are tracked one by one. Registered ones (trailers, motorboats) have a Rego number, VIN and Rego expiry, and one with expired rego can't be booked. Every booking needs a named driver / skipper.</div>
       <div id="vehunits"></div>
       <div class="two"><div><label>Purchase date (optional)</label><input type="date" name="purchased" value="${esc(i.purchased || '')}"></div>
       <div><label>Value of each one, $ (optional)</label><input name="value" inputmode="decimal" value="${i.value == null ? '' : i.value}" placeholder="e.g. 120.00"></div></div>
@@ -888,7 +888,7 @@
         d.id = id; d.noRego = d.kind === 'boat' && d.rego !== 'on';
         d.needs = [...f.querySelectorAll('.needrow')].filter(r => r.querySelector('.n-item').value).map(r => ({ itemId: r.querySelector('.n-item').value, per: r.querySelector('.n-per').value, both: r.querySelector('.n-both').checked }));
         const r = await call('saveItem', d); if (!r.ok) return r;
-        if (d.kind) { const n = Math.max(1, Math.min(40, parseInt(d.total, 10) || 1)), old = r.item.units || {};
+        if (d.kind && !r.item.noRego) { const n = Math.max(1, Math.min(40, parseInt(d.total, 10) || 1)), old = r.item.units || {};
           for (let m = 1; m <= n; m++) { if (d['u' + m + '_reg'] === undefined) continue; const u = old[m] || {};
             const x = await call('saveUnit', r.item.id, m, { reg: d['u' + m + '_reg'], serial: d['u' + m + '_vin'], note: u.note || '', dates: { 'Rego expiry': d['u' + m + '_exp'] || '' } }); if (!x.ok) return x; } }
         toast('Saved'); return r;
@@ -898,8 +898,9 @@
     { const ks = $('#dlg select[name=kind]'), rg = $('#dlg input[name=rego]'), tk = $('#dlg input[name=tracked]'), tot = $('#dlg input[name=total]'), box = $('#vehunits');
       const val = (n, k) => { const el = box.querySelector(`[name="u${n}_${k}"]`); return el ? el.value : undefined; };
       const renderVeh = () => {
-        if (!ks.value) { box.innerHTML = ''; return; }
-        const n = Math.max(1, Math.min(40, parseInt(tot.value, 10) || 1)), un = (i.units || {}), reged = ks.value === 'trailer' || rg.checked;
+        const reged = ks.value === 'trailer' || (ks.value === 'boat' && rg.checked);
+        if (!reged) { box.innerHTML = ''; return; }
+        const n = Math.max(1, Math.min(40, parseInt(tot.value, 10) || 1)), un = (i.units || {});
         box.innerHTML = '<h3 style="margin:.8rem 0 .3rem">Each ' + (ks.value === 'boat' ? 'boat' : 'trailer') + '</h3>' + Array.from({ length: n }, (_, k) => k + 1).map(m => { const u = un[m] || {}, g = (key, dflt) => { const v = val(m, key); return v === undefined ? dflt : v; };
           return `<div class="card" style="margin:.3rem 0"><b>#${m}</b><div class="two"><div><label style="margin-top:.2rem">${reged ? 'Rego number' : 'Name / ID'}</label><input name="u${m}_reg" value="${esc(g('reg', u.reg || ''))}" maxlength="40" placeholder="${reged ? 'e.g. 1AB 2CD' : 'e.g. hull number'}"></div>
             <div><label style="margin-top:.2rem">${reged ? 'VIN' : 'HIN / serial'}</label><input name="u${m}_vin" value="${esc(g('vin', u.serial || ''))}" maxlength="40"></div></div>
@@ -907,7 +908,7 @@
       };
       renderVeh(); tot.addEventListener('input', renderVeh); rg.addEventListener('change', renderVeh);
       ks.addEventListener('change', renderVeh);
-      ks.onchange = () => { const v = !!ks.value; $('#regorow').style.display = ks.value === 'boat' ? 'flex' : 'none'; $('#kindhint').style.display = v ? '' : 'none'; $('#trackedrow').style.display = v ? 'none' : 'flex'; if (v) tk.checked = true; }; }
+      ks.onchange = () => { const v = ks.value === 'trailer' || (ks.value === 'boat' && rg.checked); $('#regorow').style.display = ks.value === 'boat' ? 'flex' : 'none'; $('#kindhint').style.display = v ? '' : 'none'; $('#trackedrow').style.display = v ? 'none' : 'flex'; if (v) tk.checked = true; }; rg.addEventListener('change', ks.onchange); }
     $('#needs').addEventListener('click', e => { if (e.target.matches('.n-del')) e.target.closest('.needrow').remove(); });
     const del = $('#delitem');
     if (del) del.onclick = async () => { if (!await ask('Delete this item and its booking history?')) return; const r = await call('deleteItem', id); if (r.ok) { closeDlg(); toast('Item deleted', () => call('restoreItem', r.removed)); } else $('#dlg .err').textContent = r.error; };
