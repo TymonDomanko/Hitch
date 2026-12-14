@@ -4,9 +4,9 @@ Inventory, booking and maintenance tracker for a scout group – shared between 
 
 Runs entirely on Cloudflare's **free tier** (one Worker + one D1 database; no servers to look after). A small group uses a tiny fraction of the free limits, so the running cost is **$0**.
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/TymonDomanko/scout-inventory)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/TymonDomanko/scout-inventory) [![Try the demo](https://raw.githubusercontent.com/TymonDomanko/scout-inventory/main/docs/try-demo.svg)](https://scout-inventory-demo.tdomanko.workers.dev)
 
-**Want to look around first?** [Try the demo](https://scout-inventory-demo.tdomanko.workers.dev): sign in as an admin, leader or viewer, no sign-up needed. It resets every night.
+**Want to look around first?** Press the green button above: sign in as an admin, leader or viewer, no sign-up needed. It resets every night.
 
 **Starting a new group?** Press the button above: it copies this project into your own GitHub and Cloudflare accounts, creates your own database and deploys it. No terminal needed. Then follow [Getting started](wiki/Getting-started.md). Each group has its own copy, so data is never shared between groups. Released under the [MIT licence](LICENSE).
 

@@ -3,7 +3,11 @@
 Each group runs its **own copy** of the tool on its own free Cloudflare account. Your data stays yours and is never shared with other groups. Allow about 15 minutes.
 
 ## Try it first
-The **demo site** is a pretend group you can sign into as an admin, leader or viewer with no sign-up. It resets every night, so play freely. Open it here: **https://scout-inventory-demo.tdomanko.workers.dev**. In any group, **Settings → Take the tour** shows a short guided tour of the main screens.
+The **demo site** is a pretend group you can sign into as an admin, leader or viewer with no sign-up. It resets every night, so play freely. Open it with this button:
+
+[![Try the demo](https://raw.githubusercontent.com/TymonDomanko/scout-inventory/main/docs/try-demo.svg)](https://scout-inventory-demo.tdomanko.workers.dev)
+
+ In any group, **Settings → Take the tour** shows a short guided tour of the main screens.
 
 ## 1. Deploy
 1. Make a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and a free [GitHub account](https://github.com/signup) if you don't have them.
