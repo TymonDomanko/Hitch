@@ -2,7 +2,7 @@
 
 Inventory, booking and maintenance tracker for a scout group – shared between everyone's browsers, with separate logins.
 
-Runs entirely on Cloudflare's **free tier** (one Worker + one D1 database; no servers to look after). A small group uses a tiny fraction of the free limits, so the running cost is **£0**.
+Runs entirely on Cloudflare's **free tier** (one Worker + one D1 database; no servers to look after). A small group uses a tiny fraction of the free limits, so the running cost is **$0**.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/TymonDomanko/scout-inventory)
 
