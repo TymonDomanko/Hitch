@@ -18,6 +18,13 @@ jobs:
           npx wrangler dev --port 8787 > dev.log 2>&1 &
           for i in $(seq 1 60); do curl -s localhost:8787/api/me > /dev/null && break; sleep 1; done
           node test/api.e2e.js
+      - name: Demo-mode API test
+        run: |
+          rm -rf .wrangler
+          npx wrangler d1 migrations apply DB --local --env demo
+          npx wrangler dev --env demo --port 8788 > dev-demo.log 2>&1 &
+          for i in $(seq 1 60); do curl -s localhost:8788/api/me > /dev/null && break; sleep 1; done
+          node test/demo.e2e.js
   deploy:
     needs: test
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -34,3 +41,9 @@ jobs:
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "No CLOUDFLARE_API_TOKEN secret set - skipping deploy"; exit 0; fi
           npm run deploy
+      - name: Deploy the public demo (its own worker and database; a failure here doesn't block the main site)
+        if: github.repository == 'TymonDomanko/scout-inventory'
+        continue-on-error: true
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "No CLOUDFLARE_API_TOKEN secret set - skipping demo deploy"; exit 0; fi
+          npm run deploy:demo

@@ -4,7 +4,9 @@
   "scripts": {
     "test": "node test/logic.test.js",
     "dev": "wrangler d1 migrations apply scout-inventory --local && wrangler dev",
-    "deploy": "wrangler deploy && wrangler d1 migrations apply DB --remote"
+    "deploy": "wrangler deploy && wrangler d1 migrations apply DB --remote",
+    "deploy:demo": "wrangler deploy --env demo && wrangler d1 migrations apply DB --remote --env demo",
+    "dev:demo": "wrangler d1 migrations apply DB --local --env demo && wrangler dev --env demo"
   },
   "devDependencies": {
     "wrangler": "^4"

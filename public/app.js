@@ -7,7 +7,7 @@
   const todayStr = () => L.toISO(new Date());
   const fd = s => s ? L.parse(s).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : '';
 
-  let S = null, version = 0, me = null, groupName = '', needsSetup = false, authMode = '', admData = null, digData = null, busy = false, bootError = null;
+  let S = null, version = 0, me = null, groupName = '', needsSetup = false, demoMode = false, tour = null, authMode = '', admData = null, digData = null, busy = false, bootError = null;
   const prefs = Object.assign({ soonDays: 7, notify: false }, JSON.parse(localStorage.getItem(PREFS) || '{}'));
   const savePrefs = () => localStorage.setItem(PREFS, JSON.stringify(prefs));
   const can = () => me && me.role !== 'viewer';
@@ -35,7 +35,7 @@
   async function boot() {
     const r = await api('/api/me');
     bootError = r.ok ? null : { code: r.code, error: r.error || 'The server did not answer properly.' };
-    if (r.ok) { needsSetup = r.needsSetup; groupName = r.group; me = r.user; }
+    if (r.ok) { demoMode = !!r.demo; needsSetup = r.needsSetup; groupName = r.group; me = r.user; }
     if (me) { const st = await api('/api/state'); if (st.ok) { S = st.state; version = st.version; } }
     if (!me && /^#join=/.test(location.hash)) authMode = 'join';
     render(); notifyUrgent(); openFromHash();
@@ -90,6 +90,11 @@
   function authView() {
     if (bootError) return errorView();
     const join = authMode === 'join', code = join ? decodeURIComponent(location.hash.slice(6)) : '';
+    if (demoMode) return `<div class="card auth"><img src="logo-white.png" alt="Scouts Australia" class="auth-logo"><h2>Try the demo</h2><p class="muted">A pretend scout group with example gear, bookings and a trailer. Pick a role and have a play: nothing here is real, and it resets every night.</p>
+      <button class="pri" data-act="demologin" data-role="admin" style="width:100%;margin:.2rem 0">Sign in as Admin <span class="small">(sees and changes everything)</span></button>
+      <button data-act="demologin" data-role="leader" style="width:100%;margin:.2rem 0">Sign in as Leader <span class="small">(bookings, items, maintenance)</span></button>
+      <button data-act="demologin" data-role="viewer" style="width:100%;margin:.2rem 0">Sign in as Viewer <span class="small">(look only)</span></button>
+      <div class="small muted" style="margin-top:.5rem">Email, passwords and team changes are switched off in the demo.</div></div>`;
     if (needsSetup) return `<div class="card auth"><img src="logo-white.png" alt="Scouts Australia" class="auth-logo"><h2>Set up your group</h2><p class="muted">You're the first person here, so you'll be the admin. You can invite the other leaders afterwards.</p>
       <form data-form="setup"><label>Group name</label><input name="group" placeholder="e.g. 1st Anytown Scouts" required>
       <label>Time zone</label><input name="tz" value="${esc(browserTz())}" list="tzs" required><datalist id="tzs">${TZS.map(z => `<option value="${z}">`).join('')}</datalist><div class="small muted">Decides when the daily email summary is sent (around 6–7am).</div>
@@ -121,7 +126,36 @@
     const urgent = al.filter(a => a.level !== 'info').length;
     const tabs = [['dashboard', 'Dashboard'], ['calendar', 'Calendar'], ['bookings', 'Bookings'], ['items', 'Items'], ['teams', 'Patrols & Events'], ['maint', 'Maintenance'], ['settings', 'Settings']];
     $('#nav').innerHTML = tabs.map(([k, n]) => `<button data-act="nav" data-v="${k}" class="${view === k ? 'on' : ''}">${n}${k === 'dashboard' && urgent ? `<span class="badge">${urgent}</span>` : ''}</button>`).join('');
-    $('#view').innerHTML = ({ dashboard, calendar, bookings, items, teams, maint, settings }[view])(al);
+    $('#view').innerHTML = (demoMode ? `<div class="card" style="background:#eef6ff;border-color:#9cc3ee"><div class="row"><span class="sp small">🧪 <b>Demo</b>: example data that resets every night. Email, passwords and team changes are switched off.</span><button class="sm" data-act="tour">Take the tour</button></div></div>` : '') + ({ dashboard, calendar, bookings, items, teams, maint, settings }[view])(al);
+    tourHl();
+    if (!tour && S && !localStorage.getItem('tour-done') && (demoMode || (isAdmin() && !S.items.length))) setTimeout(startTour, 400);
+  }
+
+  /* ---------- guided tour ---------- */
+  const TOUR = [
+    ['dashboard', 'Dashboard', 'Start here. It shows what needs attention: returns that are late, bookings waiting to be collected, low stock, repairs, and registrations or insurance about to expire.'],
+    ['items', 'Items', 'Everything you own. Press <b>+ Add item</b> and fill in a name and how many. The optional extras are for special gear: number each one individually (tents, trailers, boats), return checklists, states like Full/Empty for gas bottles, and items that come along with others.'],
+    ['bookings', 'Bookings', 'Press <b>+ New booking</b> to book one item, or <b>+ Mass booking</b> for a whole camp. It shows how many are free on your dates and won\'t let you over-book. Only the person who booked (or an admin) can change or cancel it.'],
+    ['bookings', 'Check out and return', 'When a patrol collects gear, press <b>Check out</b> (or <b>Mass check-out</b> for everything at once). When it comes back, press <b>Return</b>: say how many came back, mark anything damaged, and tick the checklist. Damaged items go on the maintenance list.'],
+    ['calendar', 'Calendar', 'See bookings and maintenance by month. Filter by category or item; click a day to see what is booked.'],
+    ['teams', 'Patrols & Events', 'Set up your patrols and events once, then pick them when booking. An event shows everything booked for it, with a printable packing list.'],
+    ['maint', 'Maintenance', 'Repairs from returns and regular jobs (like checking pegs every 90 days) are listed here, with due dates.'],
+    ['settings', 'Settings', 'Team and invite links, the email summary, warnings, and backups. You can retake this tour any time from here.'],
+  ];
+  function startTour() { tour = { i: 0 }; tourShow(); }
+  function tourShow() {
+    let el = $('#tour'); if (!el) { el = document.createElement('div'); el.id = 'tour'; document.body.appendChild(el); }
+    if (!tour) { el.remove(); tourHl(); return; }
+    const [v, title, text] = TOUR[tour.i];
+    if (view !== v) { view = v; render(); }
+    el.innerHTML = `<div class="small muted">Step ${tour.i + 1} of ${TOUR.length}</div><h3 style="margin:.1rem 0">${title}</h3><div class="small">${text}</div>
+      <div class="row" style="margin-top:.5rem"><button data-act="tourend">Skip</button><span class="sp"></span>${tour.i ? '<button data-act="tourback">Back</button>' : ''}<button class="pri" data-act="tournext">${tour.i === TOUR.length - 1 ? 'Done' : 'Next'}</button></div>`;
+    tourHl();
+  }
+  function tourHl() {
+    document.querySelectorAll('.tour-hl').forEach(x => x.classList.remove('tour-hl'));
+    if (!tour) return;
+    const b = document.querySelector('#nav [data-v="' + TOUR[tour.i][0] + '"]'); if (b) b.classList.add('tour-hl');
   }
 
   function alertHtml(a) {
@@ -147,7 +181,7 @@
       [!!digData.emailReady && digData.cfg.enabled, 'Turn on the email summary (optional)', '<a href="#" data-act="nav" data-v="settings">Settings → Email summary</a>; sending needs Google or Resend set up first (see the Email setup page in the wiki)'],
     ];
     if (steps.every(s => s[0])) return '';
-    return `<div class="card"><div class="row"><b class="sp">Getting started</b><button data-act="gshide">Hide</button></div>${steps.map(([ok, t, h]) => `<div style="margin-top:.35rem">${ok ? '✅' : '⬜'} <b>${t}</b>${ok || !h ? '' : `<div class="small muted" style="margin-left:1.5rem">${h}</div>`}</div>`).join('')}</div>`;
+    return `<div class="card"><div class="row"><b class="sp">Getting started</b><button data-act="tour">Take the tour</button><button data-act="gshide">Hide</button></div>${steps.map(([ok, t, h]) => `<div style="margin-top:.35rem">${ok ? '✅' : '⬜'} <b>${t}</b>${ok || !h ? '' : `<div class="small muted" style="margin-left:1.5rem">${h}</div>`}</div>`).join('')}</div>`;
   }
   function dashboard(al) {
     const t = todayStr();
@@ -915,7 +949,7 @@
     if (isAdmin() && !admData) loadAdmin();
     const roles = r => ['admin', 'leader', 'viewer'].map(x => `<option ${x === r ? 'selected' : ''}>${x}</option>`).join('');
     return `<h2>Settings</h2>
-    <div class="card"><div class="row"><b class="sp">${esc(me.name)}</b><span class="tag">${me.role}</span>${isAdmin() ? '<button data-act="chgroup">Rename group</button>' : ''}<button data-act="chemail">Change email</button><button data-act="chpw">Change password</button><button data-act="logout">Sign out</button></div>
+    <div class="card"><div class="row"><b class="sp">${esc(me.name)}</b><span class="tag">${me.role}</span><button data-act="tour">Take the tour</button>${isAdmin() ? '<button data-act="chgroup">Rename group</button>' : ''}<button data-act="chemail">Change email</button><button data-act="chpw">Change password</button><button data-act="logout">Sign out</button></div>
       <div class="small" style="margin-top:.4rem">✉ ${esc(me.email || 'no email yet')}</div><div class="small muted" style="margin-top:.4rem">Admin: everything, plus team and data. Leader: bookings, items, maintenance. Viewer: look only.</div></div>
     <div class="card"><label style="margin-top:0">"Coming up" window – warn about bookings and returns within (days) <span class="muted">(this device)</span></label><input type="number" id="soon" min="1" max="60" value="${prefs.soonDays}" style="max-width:120px">
       <label>Browser notifications <span class="muted">(this device)</span></label><div class="row"><span>${prefs.notify && perm === 'granted' ? '<span class="tag grn">on</span>' : '<span class="tag">off</span>'}</span>
@@ -937,7 +971,8 @@
     ${isAdmin() ? digestCard() : ''}
     <h3>Data</h3><div class="card"><p class="small muted" style="margin-top:0">Shared by everyone in the group and saved on the server. Backups are a good habit.</p>
       <div class="row"><button data-act="export">⬇ Export backup (JSON)</button>${isAdmin() ? '<button data-act="import">⬆ Import backup</button>' : ''}<button data-act="csv">⬇ Items list (CSV)</button><button data-act="print">🖨 Print</button></div><input type="file" id="file" accept=".json" hidden></div>
-    ${isAdmin() ? '<div class="card"><div class="row"><button data-act="demo">Load example data</button><span class="sp"></span><button class="dng" data-act="reset">Erase everything</button></div></div>' : ''}
+    ${isAdmin() && demoMode ? '<div class="card"><div class="row"><span class="sp small muted">Put the demo back to the example data.</span><button class="dng" data-act="demoreset">Reset demo</button></div></div>' : ''}
+    ${isAdmin() && !demoMode ? '<div class="card"><div class="row"><button data-act="demo">Load example data</button><span class="sp"></span><button class="dng" data-act="reset">Erase everything</button></div></div>' : ''}
     <h3>Activity log</h3><div class="card small">${S.log.slice(0, 60).map(l => `<div><span class="muted">${l.t}</span> ${esc(l.msg)}${l.who ? ` <span class="muted">– ${esc(l.who)}</span>` : ''}</div>`).join('') || '<span class="muted">Empty.</span>'}</div>`;
   }
   async function loadAdmin() {
@@ -963,40 +998,7 @@
       <div class="err" id="dg-err"></div>
       <div class="row" style="margin-top:.6rem"><button class="pri" data-act="digestsave">Save</button><button data-act="digesttest" ${digData.emailReady ? '' : 'disabled'}>Send a test now</button></div></div>`;
   }
-  function demo() {
-    const t = todayStr(), a = n => L.addDays(t, n), s = L.newState();
-    const add = (d) => L.saveItem(s, d, t).item;
-    const tent = add({ name: 'Patrol tent', code: 'TNT', total: 8, category: 'Camping', location: 'Container 1', minLevel: 2, checklistMode: 'compulsory', checklist: 'All pegs present\nNo tears or holes\nDry before packing\nPoles complete' });
-    const stove = add({ name: 'Trangia stove', code: 'STV', total: 10, category: 'Cooking', location: 'Kitchen cupboard', checklist: 'Burner clean\nAll parts present' });
-    const gas = add({ name: 'Gas bottle', total: 14, category: 'Cooking', location: 'Kitchen cupboard' });
-    stove.needs = [{ itemId: gas.id, per: 1 }]; // booking a stove books a gas bottle with it
-    const gaz = add({ name: 'Gazebo', total: 2, category: 'Events', location: 'Shed' });
-    const fak = add({ name: 'First aid kit', code: 'FAK', total: 4, category: 'Safety', location: 'Hall cupboard', minLevel: 2 });
-    const ruck = add({ name: 'Rucksack 60L', total: 12, category: 'Hiking', location: 'Container 2' });
-    add({ name: 'Sleeping bag', code: 'SLB', total: 12, category: 'Camping', location: 'Container 2', bundle: 'Sleeping kit' });
-    add({ name: 'Sleeping bag liner', code: 'SBL', total: 10, category: 'Camping', location: 'Container 2', bundle: 'Sleeping kit' });
-    L.addTask(s, tent.id, 'Check pegs, poles & guylines', 90, a(-120));
-    L.addTask(s, stove.id, 'Test burners & fuel seals', 180, a(-60));
-    L.addTask(s, fak.id, 'Check contents & expiry dates', 30, a(-45));
-    L.addTask(s, gaz.id, 'Inspect frame & fabric', 365, a(-100));
-    tent.tasks[0].lastDone = a(-95); fak.tasks[0].lastDone = a(-10); stove.tasks[0].lastDone = a(-20);
-    const eagles = L.savePatrol(s, { name: 'Eagles', members: 'Sam\nJo\nLee\nPriya' }, t), hawks = L.savePatrol(s, { name: 'Hawks', members: 'Alex\nMo\nBen' }, t);
-    const camp = L.saveEvent(s, { name: 'Summer Camp', start: a(20), end: a(24) }, t);
-    const owls = L.saveEventPatrol(s, { eventId: camp.id, name: 'Owls', members: 'Al\nBea\nCal\nDee' }, t);
-    const bk = (it, qty, st, en, who, why, out, ret) => { const b = L.createBooking(s, { itemId: it.id, qty, start: st, end: en, borrower: who, purpose: why }, a(-30)).booking; if (out) L.checkOut(s, b.id, st); if (ret) L.returnBooking(s, b.id, { qty }, en); return b; };
-    bk(tent, 5, a(-9), a(-7), 'Scouts', 'Weekend camp', true, true);
-    bk(tent, 4, a(-4), a(-2), 'Explorers', 'Hike & camp', true, false);   // overdue
-    bk(tent, 5, a(2), a(4), 'Cubs', 'Sleepover', false);                   // short because Explorers late
-    bk(stove, 6, a(1), a(3), 'Scouts', 'Cook-off', false);
-    bk(gaz, 1, a(0), a(1), 'Beavers', 'Fete stall', true, false);
-    bk(ruck, 8, a(10), a(12), 'Explorers', 'Duke of Edinburgh practice', false);
-    bk(fak, 2, a(20), a(24), 'Scouts', 'Summer camp', false);
-    L.createBooking(s, { itemId: tent.id, qty: 2, start: a(20), end: a(24), assign: { type: 'eventPatrol', eventId: camp.id, epId: owls.id } }, a(-30));
-    L.createBooking(s, { itemId: stove.id, qty: 2, start: a(12), end: a(13), assign: { type: 'patrol', patrolId: eagles.id } }, a(-30));
-    L.createBooking(s, { itemId: gaz.id, qty: 1, start: a(20), end: a(24), assign: { type: 'event', eventId: camp.id } }, a(-30));
-    L.reportIssue(s, stove.id, 1, 'Burner dented, leaking fuel', a(-3));
-    return call('replaceState', s);
-  }
+  function demo() { return call('replaceState', L.demoState(todayStr())); }
 
   /* ---------- notifications ---------- */
   function notifyUrgent() {
@@ -1110,6 +1112,12 @@
       savePrefs(); render();
     },
     authmode: e => { authMode = e.v; history.replaceState(null, '', location.pathname); render(); },
+    demologin: async e => { const r = await api('/api/demo', { role: e.role }); if (!r.ok) return toast(r.error); await boot(); },
+    demoreset: async () => { if (!confirm('Put the demo back to the example data?')) return; const r = await api('/api/demo/reset', {}); if (r.ok) { toast('Demo reset'); refresh(); } else toast(r.error); },
+    tour: () => startTour(),
+    tournext: () => { if (tour.i >= TOUR.length - 1) return A.tourend(); tour.i++; tourShow(); },
+    tourback: () => { tour.i = Math.max(0, tour.i - 1); tourShow(); },
+    tourend: () => { tour = null; localStorage.setItem('tour-done', '1'); tourShow(); view = 'dashboard'; render(); },
     gshide: () => { localStorage.setItem('gs-hide', '1'); render(); },
     chgroup: () => dialog(`<h2>Group name</h2><form><label>Name shown in the app, emails and printouts</label><input name="group" value="${esc(groupName)}" maxlength="60" required><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save</button></div></form>`, async d => { const r = await api('/api/admin', { action: 'setGroup', group: d.group }); if (r.ok) { groupName = r.group; toast('Saved'); render(); } return r; }),
     logout: async () => { await api('/api/logout', {}); me = null; S = null; admData = null; render(); },

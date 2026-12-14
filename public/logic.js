@@ -827,7 +827,48 @@
     log(s, `Maintenance done: ${it.name} – ${t.name}`, today); return { ok: true };
   }
 
-  const api = { saveUnit, setExpiryWarn, expiryWarn, expiredReqs, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, parseStates, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, companions, maxBookable, checklistLines, FAR, toISO, parse, addDays, diffDays, uid, newState, oos, holding, peak, available, stock,
+  function demoState(t) {
+    const a = n => addDays(t, n), s = newState();
+    const add = (d) => saveItem(s, d, t).item;
+    const tent = add({ name: 'Patrol tent', code: 'TNT', total: 8, category: 'Camping', location: 'Container 1', minLevel: 2, checklistMode: 'compulsory', checklist: 'All pegs present\nNo tears or holes\nDry before packing\nPoles complete' });
+    const stove = add({ name: 'Trangia stove', code: 'STV', total: 10, category: 'Cooking', location: 'Kitchen cupboard', checklist: 'Burner clean\nAll parts present' });
+    const gas = add({ name: 'Gas bottle', total: 14, category: 'Cooking', location: 'Kitchen cupboard' });
+    stove.needs = [{ itemId: gas.id, per: 1 }]; // booking a stove books a gas bottle with it
+    const gaz = add({ name: 'Gazebo', total: 2, category: 'Events', location: 'Shed' });
+    const fak = add({ name: 'First aid kit', code: 'FAK', total: 4, category: 'Safety', location: 'Hall cupboard', minLevel: 2 });
+    const ruck = add({ name: 'Rucksack 60L', total: 12, category: 'Hiking', location: 'Container 2' });
+    add({ name: 'Sleeping bag', code: 'SLB', total: 12, category: 'Camping', location: 'Container 2', bundle: 'Sleeping kit' });
+    add({ name: 'Sleeping bag liner', code: 'SBL', total: 10, category: 'Camping', location: 'Container 2', bundle: 'Sleeping kit' });
+    addTask(s, tent.id, 'Check pegs, poles & guylines', 90, a(-120));
+    addTask(s, stove.id, 'Test burners & fuel seals', 180, a(-60));
+    addTask(s, fak.id, 'Check contents & expiry dates', 30, a(-45));
+    addTask(s, gaz.id, 'Inspect frame & fabric', 365, a(-100));
+    tent.tasks[0].lastDone = a(-95); fak.tasks[0].lastDone = a(-10); stove.tasks[0].lastDone = a(-20);
+    const eagles = savePatrol(s, { name: 'Eagles', members: 'Sam\nJo\nLee\nPriya' }, t), hawks = savePatrol(s, { name: 'Hawks', members: 'Alex\nMo\nBen' }, t);
+    const camp = saveEvent(s, { name: 'Summer Camp', start: a(20), end: a(24) }, t);
+    const owls = saveEventPatrol(s, { eventId: camp.id, name: 'Owls', members: 'Al\nBea\nCal\nDee' }, t);
+    const bk = (it, qty, st, en, who, why, out, ret) => { const b = createBooking(s, { itemId: it.id, qty, start: st, end: en, borrower: who, purpose: why }, a(-30)).booking; if (out) checkOut(s, b.id, st); if (ret) returnBooking(s, b.id, { qty }, en); return b; };
+    bk(tent, 5, a(-9), a(-7), 'Scouts', 'Weekend camp', true, true);
+    bk(tent, 4, a(-4), a(-2), 'Explorers', 'Hike & camp', true, false);   // overdue
+    bk(tent, 5, a(2), a(4), 'Cubs', 'Sleepover', false);                   // short because Explorers late
+    bk(stove, 6, a(1), a(3), 'Scouts', 'Cook-off', false);
+    bk(gaz, 1, a(0), a(1), 'Beavers', 'Fete stall', true, false);
+    bk(ruck, 8, a(10), a(12), 'Explorers', 'Duke of Edinburgh practice', false);
+    bk(fak, 2, a(20), a(24), 'Scouts', 'Summer camp', false);
+    createBooking(s, { itemId: tent.id, qty: 2, start: a(20), end: a(24), assign: { type: 'eventPatrol', eventId: camp.id, epId: owls.id } }, a(-30));
+    createBooking(s, { itemId: stove.id, qty: 2, start: a(12), end: a(13), assign: { type: 'patrol', patrolId: eagles.id } }, a(-30));
+    createBooking(s, { itemId: gaz.id, qty: 1, start: a(20), end: a(24), assign: { type: 'event', eventId: camp.id } }, a(-30));
+    reportIssue(s, stove.id, 1, 'Burner dented, leaking fuel', a(-3));
+    // trailers and boats: numbered units, dated requirements and a mandatory driver / skipper
+    const trl = add({ name: 'Boat trailer', code: 'BTR', total: 3, category: 'Boating', location: 'Boat shed', tracked: true, requirements: 'Registration, Insurance', needsDriver: true });
+    saveUnit(s, trl.id, 1, { reg: 'TRL-101', serial: '', note: '', dates: { Registration: a(300), Insurance: a(300) } }, t);
+    saveUnit(s, trl.id, 2, { reg: 'TRL-102', serial: '', note: '', dates: { Registration: a(12), Insurance: a(200) } }, t);
+    saveUnit(s, trl.id, 3, { reg: 'TRL-103', serial: '', note: '', dates: { Registration: a(-5), Insurance: a(200) } }, t); // expired: can't be booked
+    createBooking(s, { itemId: trl.id, qty: 1, start: a(6), end: a(8), borrower: 'Explorers', purpose: 'Sailing day', driver: 'Pat Lee' }, a(-30));
+    return s;
+  }
+
+  const api = { demoState, saveUnit, setExpiryWarn, expiryWarn, expiredReqs, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, parseStates, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, companions, maxBookable, checklistLines, FAR, toISO, parse, addDays, diffDays, uid, newState, oos, holding, peak, available, stock,
     overdueReminder, taskDue, maintenanceList, alerts, saveItem, deleteItem, createBooking, createBookings, cancelBooking, editBooking, checkOut, checkOutMany, returnMany,
     returnBooking, reportIssue, resolveIssue, addTask, deleteTask, completeTask,
     savePatrol, deletePatrol, saveEvent, deleteEvent, saveEventPatrol, deleteEventPatrol, moveEventReturn, labelFor, membersFor, parseMembers };

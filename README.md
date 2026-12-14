@@ -205,3 +205,14 @@ The calendar can be filtered by category (and by item within it). The day pop-up
 
 ## Documentation
 Full setup and usage guides are in the [`wiki/`](wiki) folder (Home, Setup, Email setup, Usage guide, Trailers and boats, Troubleshooting). They are published to the GitHub wiki automatically whenever `wiki/` changes on `main` (one-time setup: enable **Wiki** in the repo settings and create any first page). Edit the files in `wiki/`, not in the wiki itself, as the sync overwrites it.
+
+## Demo site and guided tour
+
+The same code can run as a public **demo**: a pretend group that anyone can open and sign into as **admin, leader or viewer**, with no sign-up. It is a separate worker and database (`wrangler.toml` → `[env.demo]`, deployed by `npm run deploy:demo`, which the "Test & deploy" workflow runs after the main deploy). In demo mode (`DEMO=1`):
+- the example data (`demoState` in `public/logic.js`) is loaded on first use and **reset every night** (cron `0 17 * * *`), and the admin can press **Reset demo** in Settings;
+- it can't be broken: setup, invites, roles, removing people, passwords, emails, the group name, the email summary and import/erase are all refused, email is never sent, and the data is capped in size;
+- nobody can sign in as the sample users by password (they have random ones), only through the demo buttons.
+
+Everyone also gets a short **guided tour** (Settings → Take the tour). It starts by itself for a new group's admin and for demo visitors.
+
+Run it locally with `npm run dev:demo` and test it with `node test/demo.e2e.js` (port 8788).

@@ -23,6 +23,17 @@ const OPS = {
   deleteItem: 'admin', setReadyWarn: 'admin', setExpiryWarn: 'admin', replaceState: 'admin',
 };
 const MAX_JSON = 1800000; // D1 rows are limited to 2 MB
+const DEMO_MAX_JSON = 400000; // the public demo is kept small
+const isDemo = env => env.DEMO === '1';
+const DEMO_USERS = { admin: 'Demo Admin', leader: 'Demo Leader', viewer: 'Demo Viewer' };
+const DEMO_BLOCKED = 'Not available in the demo.';
+// Put the demo back to the sample data (dates are relative to today) and sign everyone out.
+async function seedDemo(env) {
+  const today = L.toISO(new Date()), out = JSON.stringify(L.demoState(today));
+  await env.DB.prepare('UPDATE state SET json=?, version=version+1 WHERE id=1').bind(out).run();
+  await env.DB.prepare("INSERT OR REPLACE INTO meta (key,value) VALUES ('demo_seeded',?)").bind(today).run();
+  await env.DB.prepare('DELETE FROM sessions').run();
+}
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
@@ -83,6 +94,7 @@ async function login(env, req, url, body) {
 
 async function applyOp(env, user, op, args, today) {
   if (!(op in OPS)) return fail('Unknown action.');
+  if (isDemo(env) && op === 'replaceState') return fail(DEMO_BLOCKED + ' Use Reset demo in Settings.', 403);
   if (RANK[user.role] < RANK[OPS[op]]) return fail('Your role does not allow that.', 403);
   if (!Array.isArray(args) || args.length > 6) return fail('Bad request.');
   if (op === 'setResponsible') { // only a real leader or admin can be made responsible; use the name as stored
@@ -113,7 +125,7 @@ async function applyOp(env, user, op, args, today) {
     const cutoff = L.addDays(today, -730);
     state.bookings = state.bookings.filter(b => !((b.status === 'returned' || b.status === 'cancelled') && b.end < cutoff));
     const out = JSON.stringify(state);
-    if (out.length > MAX_JSON) return fail('The inventory data is too large. Remove old items or history.');
+    if (out.length > (isDemo(env) ? DEMO_MAX_JSON : MAX_JSON)) return fail(isDemo(env) ? 'The demo is full. Use Reset demo in Settings.' : 'The inventory data is too large. Remove old items or history.');
     const r = await env.DB.prepare('UPDATE state SET json=?, version=version+1 WHERE id=1 AND version=?').bind(out, row.version).run();
     if (r.meta.changes === 1) return json(Object.assign({}, res, { ok: true, version: row.version + 1, state }));
   }
@@ -168,6 +180,7 @@ async function sendGmail(env, to, subject, text, html) {
   return { ok: false, error: 'Google refused the email: ' + ((j.error && (j.error.message || j.error.status)) || r.status) };
 }
 async function sendEmail(env, to, subject, text, html) {
+  if (isDemo(env)) return { ok: false, error: 'Email is switched off in the demo.' };
   const p = emailProvider(env);
   if (p === 'gmail') return sendGmail(env, to, subject, text, html);
   if (!env.RESEND_API_KEY) return { ok: false, error: 'Email sending is not set up yet (no Google or Resend secrets).' };
@@ -228,6 +241,7 @@ async function runOverdue(env) {
 
 async function admin(env, user, body, url) {
   if (user.role !== 'admin') return fail('Admins only.', 403);
+  if (isDemo(env) && !['list', 'digestGet'].includes(body.action)) return fail(DEMO_BLOCKED, 403);
   const id = parseInt(body.id, 10);
   switch (body.action) {
     case 'list': {
@@ -304,9 +318,31 @@ async function handle(req, env) {
 
   if (path === '/api/me' && req.method === 'GET') {
     const user = await currentUser(env, req);
-    return json({ ok: true, needsSetup: (await userCount(env)) === 0, group: await group(env), user: user && { name: user.name, role: user.role, email: user.email || '' } });
+    return json({ ok: true, demo: isDemo(env), needsSetup: !isDemo(env) && (await userCount(env)) === 0, group: await group(env), user: user && { name: user.name, role: user.role, email: user.email || '' } });
+  }
+  if (path === '/api/demo' && req.method === 'POST') { // demo only: sign in as a sample user of the chosen role
+    if (!isDemo(env)) return fail('Not found.', 404);
+    const role = String(body.role || ''), name = DEMO_USERS[role];
+    if (!name) return fail('Choose admin, leader or viewer.');
+    if (!(await env.DB.prepare("SELECT 1 FROM meta WHERE key='demo_seeded'").first())) {
+      await env.DB.prepare("INSERT OR REPLACE INTO meta (key,value) VALUES ('group','Demo Scout Group')").run();
+      await seedDemo(env);
+    }
+    if ((await env.DB.prepare('SELECT COUNT(*) c FROM sessions').first()).c > 3000) return fail('The demo is very busy. Please try again later.', 503);
+    let u = await env.DB.prepare('SELECT id FROM users WHERE name=?').bind(name).first();
+    const uid = u ? u.id : await createUser(env, name, rand(24), role, `demo-${role}@example.invalid`); // nobody knows this password
+    if (!uid) return fail('Could not start the demo.', 500);
+    return json({ ok: true }, 200, { 'set-cookie': await newSession(env, uid, url) });
+  }
+  if (path === '/api/demo/reset' && req.method === 'POST') {
+    if (!isDemo(env)) return fail('Not found.', 404);
+    const user = await currentUser(env, req);
+    if (!user || user.role !== 'admin') return fail('Only the demo admin can reset it.', 403);
+    await env.DB.prepare('UPDATE state SET json=?, version=version+1 WHERE id=1').bind(JSON.stringify(L.demoState(L.toISO(new Date())))).run();
+    return json({ ok: true });
   }
   if (path === '/api/setup' && req.method === 'POST') {
+    if (isDemo(env)) return fail(DEMO_BLOCKED, 403);
     if ((await userCount(env)) > 0) return fail('Already set up.', 403);
     const name = cleanName(body.name), email = cleanEmail(body.email), err = checkCreds(name, body.password) || emailErr(email);
     if (err) return fail(err);
@@ -319,6 +355,7 @@ async function handle(req, env) {
   }
   if (path === '/api/login' && req.method === 'POST') return login(env, req, url, body);
   if (path === '/api/join' && req.method === 'POST') {
+    if (isDemo(env)) return fail(DEMO_BLOCKED, 403);
     const name = cleanName(body.name), email = cleanEmail(body.email), err = checkCreds(name, body.password) || emailErr(email);
     if (err) return fail(err);
     if (await env.DB.prepare('SELECT 1 FROM users WHERE lower(email)=?').bind(email).first()) return fail('That email address already has an account.');
@@ -358,6 +395,7 @@ async function handle(req, env) {
     return json({ ok: true, people: us.map(u => u.name) });
   }
   if (path === '/api/email' && req.method === 'POST') {
+    if (isDemo(env)) return fail(DEMO_BLOCKED, 403);
     const email = cleanEmail(body.email), err = emailErr(email); if (err) return fail(err);
     const other = await env.DB.prepare('SELECT id FROM users WHERE lower(email)=? AND id<>?').bind(email, user.id).first();
     if (other) return fail('That email address already has an account.');
@@ -367,6 +405,7 @@ async function handle(req, env) {
   if (path === '/api/op' && req.method === 'POST' && !user.email) return fail('Add your email address first (you will be asked when the page reloads).', 403);
   if (path === '/api/op' && req.method === 'POST') return applyOp(env, user, body.op, body.args, body.today);
   if (path === '/api/password' && req.method === 'POST') {
+    if (isDemo(env)) return fail(DEMO_BLOCKED, 403);
     const u = await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(user.id).first();
     if (!same(await hashPw(String(body.old || ''), u.salt), u.pw_hash)) return fail('Current password is wrong.', 403);
     if (typeof body.new !== 'string' || body.new.length < 8 || body.new.length > 200) return fail('New password must be at least 8 characters.');
@@ -388,5 +427,7 @@ export default {
       return fail('Server error.', 500);
     }
   },
-  async scheduled(event, env, ctx) { ctx.waitUntil(runDigest(env, false).catch(e => console.error('digest', e)).then(() => runOverdue(env)).catch(e => console.error('overdue', e))); },
+  async scheduled(event, env, ctx) {
+    if (isDemo(env)) { ctx.waitUntil(seedDemo(env).catch(e => console.error('demo reset', e))); return; } // the demo never sends mail
+    ctx.waitUntil(runDigest(env, false).catch(e => console.error('digest', e)).then(() => runOverdue(env)).catch(e => console.error('overdue', e))); },
 };
