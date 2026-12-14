@@ -41,7 +41,7 @@
     render(); notifyUrgent(); openFromHash();
   }
   const now = new Date();
-  let repDays = 90, unitFilter = '', bq = '', menuOpen = false, view = 'dashboard', cal = { y: now.getFullYear(), m: now.getMonth(), item: '', cat: '' }, bkTab = 'active', q = '', catf = '';
+  let feedData = null, repDays = 90, unitFilter = '', bq = '', menuOpen = false, view = 'dashboard', cal = { y: now.getFullYear(), m: now.getMonth(), item: '', cat: '' }, bkTab = 'active', q = '', catf = '';
 
   const rehomeToast = () => { const t = $('#toast'); if (t.parentNode !== document.body) document.body.appendChild(t); };
   document.addEventListener('close', e => { if (e.target.tagName === 'DIALOG') rehomeToast(); }, true); // a toast raised as a dialog closes carries on showing
@@ -1073,6 +1073,23 @@
     ${r.rows.map(x => `<tr><td>${esc(x.name)}${x.category ? ` <span class="muted small">${esc(x.category)}</span>` : ''}</td><td align="right">${x.bookings}</td><td>${pct(x.util)}</td><td align="right">${x.late || '–'}</td><td align="right">${x.issues || '–'}</td><td class="small">${x.lastUsed ? fd(x.lastUsed) : '–'}</td></tr>`).join('')}</table></div>
     <div class="small muted" style="margin-top:.5rem">“Use of the stock” is the share of all the days in this period that an item's units were out or booked. Only collected (out or returned) bookings count.</div>`;
   }
+  /* calendar (iCal) feeds */
+  async function loadFeeds() { feedData = { loading: true, feeds: [] }; const r = await api('/api/feeds', { action: 'list' }); feedData = r.ok ? r : { feeds: [], error: r.error }; if (view === 'settings') render(); }
+  const feedUrl = t => location.origin + '/cal/' + t + '.ics';
+  function feedsCard() {
+    if (!feedData || feedData.loading) return '<h3>Calendar feed (iCal)</h3><div class="card muted small">Loading…</div>';
+    const cats = categories(), hasNone = S.items.some(i => !(i.category || '').trim());
+    return `<h3>Calendar feed (iCal)</h3><div class="card"><p class="small muted" style="margin-top:0">Show the group's bookings in Google Calendar, Apple Calendar or Outlook. Each booking becomes one event named like <b>Scout hike - Checked out</b>, with the items listed in the description. The link is private: anyone who has it can see the bookings, so don't share it.</p>
+      ${(feedData.feeds || []).map(f => `<div class="card" style="margin:.4rem 0"><div class="row"><b class="sp">${esc(f.label || (f.cats.length ? 'Some categories' : 'Everything'))}</b><button class="sm" data-act="feedcopy" data-t="${f.token}">Copy link</button><button class="sm dng" data-act="feeddel" data-t="${f.token}">Delete</button></div>
+        <div class="small muted">${f.cats.length ? esc(f.cats.map(c => c === '__none__' ? 'No category' : c).join(', ')) : 'All categories'}</div><input readonly value="${esc(feedUrl(f.token))}" onclick="this.select()" style="margin-top:.3rem;font-size:.8rem"></div>`).join('') || '<div class="small muted">No links yet.</div>'}
+      <div class="card" style="margin:.6rem 0 0;background:#f7faf8"><b>New link</b>
+        <label>Name (optional)</label><input id="fd-label" maxlength="40" placeholder="e.g. Camping gear, Boats">
+        <label style="display:flex;gap:.5rem;align-items:center;color:inherit"><input type="radio" name="fd-all" value="all" checked> All categories</label>
+        <label style="display:flex;gap:.5rem;align-items:center;color:inherit"><input type="radio" name="fd-all" value="some"> Only these:</label>
+        <div id="fd-cats" style="margin-left:1.5rem">${cats.map(c => `<label style="display:flex;gap:.5rem;align-items:center;color:inherit;margin:.1rem 0"><input type="checkbox" class="fdc" value="${esc(c)}"> ${esc(c)}</label>`).join('')}${hasNone ? '<label style="display:flex;gap:.5rem;align-items:center;color:inherit;margin:.1rem 0"><input type="checkbox" class="fdc" value="__none__"> No category</label>' : ''}${cats.length || hasNone ? '' : '<span class="small muted">No categories yet.</span>'}</div>
+        <div class="err" id="fd-err"></div><button class="pri" data-act="feednew" style="margin-top:.4rem">Create link</button></div>
+      <details style="margin-top:.6rem"><summary class="small">How to add it to your calendar</summary><div class="small muted" style="margin-top:.3rem"><b>Google Calendar:</b> Other calendars (+) → From URL → paste the link. Google can take several hours to refresh.<br><b>Apple Calendar:</b> File → New Calendar Subscription.<br><b>Outlook:</b> Add calendar → Subscribe from web.<br>Use "Copy link", not a download, so it keeps updating.</div></details></div>`;
+  }
   // Settings is long, so every titled section folds away (remembers what you opened while you stay on the page)
   const openSec = new Set();
   function foldSections() {
@@ -1087,6 +1104,7 @@
   function settings() {
     const perm = 'Notification' in window ? Notification.permission : 'unsupported';
     if (isAdmin() && !admData) loadAdmin();
+    if (!feedData) loadFeeds();
     const roles = r => ['admin', 'leader', 'viewer'].map(x => `<option ${x === r ? 'selected' : ''}>${x}</option>`).join('');
     return `<h2>Settings</h2>
     <div class="card"><div class="row"><b class="sp">${esc(me.name)}</b><span class="tag">${me.role}</span><button data-act="tour">Take the tour</button>${isAdmin() ? '<button data-act="chgroup">Rename group</button>' : ''}<button data-act="chemail">Change email</button><button data-act="chpw">Change password</button><button data-act="logout">Sign out</button></div>
@@ -1094,6 +1112,7 @@
     <div class="card"><label style="margin-top:0">"Coming up" window – warn about bookings and returns within (days) <span class="muted">(this device)</span></label><input type="number" id="soon" min="1" max="60" value="${prefs.soonDays}" style="max-width:120px">
       <label>Browser notifications <span class="muted">(this device)</span></label><div class="row"><span>${prefs.notify && perm === 'granted' ? '<span class="tag grn">on</span>' : '<span class="tag">off</span>'}</span>
       <button data-act="notify">${prefs.notify ? 'Turn off' : 'Turn on'}</button><span class="small muted">Pops up urgent alerts while the page is open.</span></div></div>
+    ${feedsCard()}
     ${isAdmin() ? teamsCard() : ''}
     ${isAdmin() ? `<h3>Team</h3><div class="card">${admData ? `<table>${admData.users.map(u => `<tr><td>${esc(u.name)}<div class="small ${u.email ? 'muted' : ''}" style="${u.email ? '' : 'color:#b3261e'}">${u.email ? esc(u.email) : 'no email yet'} <a href="#" data-act="setemail" data-id="${u.id}">${u.email ? 'change' : 'set'}</a></div></td><td><select data-role="${u.id}" style="width:auto">${roles(u.role)}</select></td><td style="text-align:right"><button class="sm" data-act="resetpw" data-id="${u.id}">Reset password</button> <button class="sm dng" data-act="rmuser" data-id="${u.id}">Remove</button></td></tr>`).join('')}</table>
       ${admData.invites.length ? `<h3>Pending invites</h3>${admData.invites.map(i => `<div class="row small"><span class="sp">${i.multi ? `shared ${i.role} link (${i.uses} of ${i.max_uses} used)` : i.role} · expires ${fd(L.toISO(new Date(i.expires * 1000)))} · by ${esc(i.created_by)}</span><button class="sm" data-act="revoke" data-id="${i.id}">Revoke</button></div>`).join('')}` : ''}
@@ -1253,6 +1272,11 @@
     repcsv: () => { const r = L.usageReport(S, todayStr(), repDays), q = v => '"' + String(v).replace(/"/g, '""') + '"';
       const csv = ['Item,Category,Owned,Bookings,Unit-days used,Use %,Late returns,Problems,Last used'].concat(r.rows.map(x => [q(x.name), q(x.category), x.total, x.bookings, x.unitDays, x.util, x.late, x.issues, x.lastUsed].join(','))).join('\n');
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'usage-' + todayStr() + '.csv'; a.click(); },
+    feedcopy: async e => { try { await navigator.clipboard.writeText(feedUrl(e.t)); toast('Link copied'); } catch (x) { toast('Select the link and copy it'); } },
+    feeddel: async e => { if (!await ask('Delete this calendar link? Calendars using it will stop updating.', 'Delete')) return; const r = await api('/api/feeds', { action: 'delete', token: e.t }); if (r.ok) loadFeeds(); else toast(r.error); },
+    feednew: async () => { const some = document.querySelector('input[name=fd-all]:checked').value === 'some', cats = some ? [...document.querySelectorAll('.fdc:checked')].map(x => x.value) : [];
+      if (some && !cats.length) { $('#fd-err').textContent = 'Tick at least one category, or choose All.'; return; }
+      const r = await api('/api/feeds', { action: 'create', label: $('#fd-label').value, cats }); if (!r.ok) { $('#fd-err').textContent = r.error; return; } toast('Link created – copy it into your calendar'); openSec.add('Calendar feed (iCal)'); loadFeeds(); },
     unitfilter: e => { unitFilter = e.v; itemDetail(e.id); },
     editteam: e => teamForm(e.id),
     more: e => { showMore[e.lv] = !showMore[e.lv]; render(); },
@@ -1276,7 +1300,7 @@
     tourend: () => { tour = null; localStorage.setItem('tour-done', '1'); tourShow(); view = 'dashboard'; render(); },
     gshide: () => { localStorage.setItem('gs-hide', '1'); render(); },
     chgroup: () => dialog(`<h2>Group name</h2><form><label>Name shown in the app, emails and printouts</label><input name="group" value="${esc(groupName)}" maxlength="60" required><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save</button></div></form>`, async d => { const r = await api('/api/admin', { action: 'setGroup', group: d.group }); if (r.ok) { groupName = r.group; toast('Saved'); render(); } return r; }),
-    logout: async () => { await api('/api/logout', {}); me = null; S = null; admData = null; digData = null; tour = null; tourShow(); view = 'dashboard'; authMode = ''; boot(); },
+    logout: async () => { await api('/api/logout', {}); me = null; S = null; feedData = null; admData = null; digData = null; tour = null; tourShow(); view = 'dashboard'; authMode = ''; boot(); },
     handover: async e => {
       const b = S.bookings.find(x => x.id === e.id); if (!b) return; const r = await api('/api/people', {}); if (!r.ok) return toast(r.error);
       dialog(`<h2>Hand over responsibility</h2><p class="small muted" style="margin-top:0">${esc(b.borrower)} – the person responsible gets the overdue reminders and is expected to make sure everything comes back.</p><form><label>Who is responsible?</label><select name="who">${r.people.map(n => `<option ${n === b.createdBy ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Hand over</button></div></form>`,

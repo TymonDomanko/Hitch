@@ -173,6 +173,18 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
     r = await admin('/api/op', { op: 'deleteItem', args: [it2.id], today }); assert(r.ok && r.removed.item.id === it2.id);
     assert(!(await viewer('/api/op', { op: 'restoreItem', args: [r.removed], today })).ok);
     r = await admin('/api/op', { op: 'restoreItem', args: [r.removed], today }); assert(r.ok && r.state.items.some(i => i.id === it2.id)); ok('undo: cancel and delete come back'); }
+  { await admin('/api/op', { op: 'saveItem', args: [{ name: 'Cal tent', total: 3, category: 'Camping' }], today }); await admin('/api/op', { op: 'saveItem', args: [{ name: 'Cal boat', total: 3, category: 'Boats' }], today });
+    const st = (await admin('/api/state')).state, ct = st.items.find(i => i.name === 'Cal tent'), cb = st.items.find(i => i.name === 'Cal boat');
+    await admin('/api/op', { op: 'createBooking', args: [{ itemId: ct.id, qty: 2, start: today, end: today, borrower: 'Scout hike' }], today });
+    await admin('/api/op', { op: 'createBooking', args: [{ itemId: cb.id, qty: 1, start: today, end: today, borrower: 'Regatta' }], today });
+    assert(!(await anon('/api/feeds', { action: 'list' })).ok);
+    r = await admin('/api/feeds', { action: 'create', label: 'Camping', cats: ['Camping'] }); assert(r.ok && /^[0-9a-f]{64}$/.test(r.token));
+    const get = async t => { const x = await fetch(BASE + '/cal/' + t + '.ics'); return [x.status, await x.text(), x.headers.get('content-type')]; };
+    let [code, txt, ct2] = await get(r.token); assert(code === 200 && /text\/calendar/.test(ct2) && /SUMMARY:Scout hike - Booked/.test(txt) && !/Regatta/.test(txt) && /Cal tent/.test(txt.replace(/\r\n /g, '')) && /X-WR-CALNAME:.*Camping/.test(txt));
+    const all = (await admin('/api/feeds', { action: 'create', cats: [] })).token; assert(/Regatta/.test((await get(all))[1]));
+    assert((await get('0'.repeat(64)))[0] === 404 && (await admin('/api/feeds', { action: 'list' })).feeds.length === 2);
+    assert(!(await viewer('/api/feeds', { action: 'delete', token: r.token })).feeds); assert((await get(r.token))[0] === 200); // someone else can't delete it
+    await admin('/api/feeds', { action: 'delete', token: r.token }); assert((await get(r.token))[0] === 404); ok('iCal feed: private link, category filter, delete'); }
   assert(!(await viewer('/api/op', { op: 'setExpiryWarn', args: [60, 30], today })).ok && (await admin('/api/op', { op: 'setExpiryWarn', args: [60, 30], today })).ok); ok('expiry window: admin only');
 console.log(n + ' checks passed');
 })().catch(e => { console.error('FAIL', e); process.exit(1); });

@@ -586,6 +586,22 @@ t('expiry email, usage report, undo cancel and undo delete, unit history', () =>
   const d = L.deleteItem(s, g.id, '2026-12-02'); assert(d.ok && d.removed.item.id === g.id && !s.items.some(i => i.id === g.id));
   assert(L.restoreItem(s, d.removed, '2026-12-02').ok && s.items.some(i => i.id === g.id) && !L.restoreItem(s, d.removed, '2026-12-02').ok);
 });
+t('iCal feed: one event per booking name, dates and status, items in the description; category filter', () => {
+  const s = L.newState(); const tent = L.saveItem(s, { name: 'Tent', total: 4, category: 'Camping' }, '2026-12-01').item, boat = L.saveItem(s, { name: 'Dinghy', total: 2, category: 'Boats' }, '2026-12-01').item, odd = L.saveItem(s, { name: 'Odd', total: 1 }, '2026-12-01').item;
+  s.actor = 'Ann';
+  const mk = (it, q, st, en, who) => L.createBooking(s, { itemId: it.id, qty: q, start: st, end: en, borrower: who, purpose: 'Hike', driver: it === boat ? 'Pat' : undefined }, '2026-12-01').booking;
+  const b1 = mk(tent, 2, '2026-12-10', '2026-12-12', 'Scout hike'), b2 = mk(odd, 1, '2026-12-10', '2026-12-12', 'Scout hike'), b3 = mk(boat, 1, '2026-12-20', '2026-12-21', 'Regatta');
+  const ics = o => L.icalFeed(s, Object.assign({ today: '2026-12-05', groupName: 'Grp', stamp: '20261205T000000Z' }, o));
+  let c = ics({}); assert(/^BEGIN:VCALENDAR\r\n/.test(c) && /END:VCALENDAR\r\n$/.test(c));
+  assert(c.match(/BEGIN:VEVENT/g).length === 2 && /SUMMARY:Scout hike - Booked/.test(c) && /SUMMARY:Regatta - Booked/.test(c));
+  assert(/DTSTART;VALUE=DATE:20261210/.test(c) && /DTEND;VALUE=DATE:20261213/.test(c));
+  const unfolded = c.replace(/\r\n /g, ''); assert(/• 2× Tent/.test(unfolded) && /• 1× Odd/.test(unfolded) && /Responsible: Ann/.test(unfolded));
+  assert(!/Regatta/.test(ics({ cats: ['Camping'] })) && /Tent/.test(ics({ cats: ['Camping'] })) && !/Odd/.test(ics({ cats: ['Camping'] })) && /• 1× Odd/.test(ics({ cats: ['__none__'] }).replace(/\r\n /g, '')));
+  L.checkOut(s, b1.id, null, '2026-12-10'); assert(/SUMMARY:Scout hike - Checked out/.test(ics({ today: '2026-12-10' })) && /SUMMARY:Scout hike - Booked/.test(ics({ today: '2026-12-10' })));
+  L.returnBooking(s, b1.id, { qty: 2 }, '2026-12-11'); assert(/SUMMARY:Scout hike - Returned/.test(ics({ today: '2026-12-11' })));
+  L.cancelBooking(s, b3.id, '2026-12-11'); assert(!/Regatta/.test(ics({ today: '2026-12-11' })));
+  assert(c.split('\r\n').every(l => new TextEncoder().encode(l).length <= 75));
+});
 t('teams: admin-made groups of leaders share bookings, and can be given Maintenance', () => {
   const s = { items: [], bookings: [], patrols: [], events: [], log: [], settings: {} };
   assert(!L.saveTeam(s, { name: ' ' }, '2026-12-01').ok);

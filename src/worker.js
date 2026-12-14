@@ -302,6 +302,7 @@ async function admin(env, user, body, url) {
       if (t.role === 'admin' && admins <= 1 && (body.action === 'remove' || body.role !== 'admin')) return fail('There must be at least one admin.');
       if (body.action === 'remove') {
         await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(id).run();
+        await env.DB.prepare('DELETE FROM feeds WHERE user_id=?').bind(id).run();
         await env.DB.prepare('DELETE FROM users WHERE id=?').bind(id).run();
       } else {
         if (!(body.role in RANK)) return fail('Bad role.');
@@ -338,6 +339,29 @@ async function admin(env, user, body, url) {
       return json({ ok: true });
     }
   }
+  return fail('Unknown action.');
+}
+
+/* ---------- calendar (iCal) feeds: a secret link per feed, read-only, optionally limited to some categories ---------- */
+async function icalResponse(env, token) {
+  const f = await env.DB.prepare('SELECT f.*, u.id uid FROM feeds f JOIN users u ON u.id=f.user_id WHERE f.token=?').bind(token).first();
+  if (!f) return new Response('Not found', { status: 404 });
+  const state = JSON.parse((await env.DB.prepare('SELECT json FROM state WHERE id=1').first()).json); L.migrateBundles(state);
+  const cfg = await getDigest(env), cats = JSON.parse(f.cats || '[]');
+  const body = L.icalFeed(state, { cats, today: localToday(cfg.tz), groupName: await group(env), label: f.label, stamp: new Date().toISOString().replace(/[-:]|\.\d+/g, '') });
+  return new Response(body, { headers: { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'private, max-age=300', 'content-disposition': 'inline; filename="hitch.ics"' } });
+}
+async function feeds(env, user, body) {
+  if (body.action === 'list') return json({ ok: true, feeds: (await env.DB.prepare('SELECT token,label,cats,created FROM feeds WHERE user_id=? ORDER BY created DESC').bind(user.id).all()).results.map(f => ({ token: f.token, label: f.label, cats: JSON.parse(f.cats || '[]'), created: f.created })) });
+  if (body.action === 'create') {
+    if (isDemo(env)) return fail(DEMO_BLOCKED, 403);
+    const n = (await env.DB.prepare('SELECT COUNT(*) c FROM feeds WHERE user_id=?').bind(user.id).first()).c; if (n >= 10) return fail('You can have up to 10 calendar links. Delete one you no longer use.');
+    const cats = Array.isArray(body.cats) ? [...new Set(body.cats.map(c => String(c).trim().slice(0, 40)).filter(Boolean))].slice(0, 30) : [];
+    const label = String(body.label || '').trim().slice(0, 40), token = hex(crypto.getRandomValues(new Uint8Array(32)));
+    await env.DB.prepare('INSERT INTO feeds (token,user_id,label,cats,created) VALUES (?,?,?,?,?)').bind(token, user.id, label, JSON.stringify(cats), new Date().toISOString().slice(0, 10)).run();
+    return json({ ok: true, token });
+  }
+  if (body.action === 'delete') { await env.DB.prepare('DELETE FROM feeds WHERE token=? AND user_id=?').bind(String(body.token || ''), user.id).run(); return json({ ok: true }); }
   return fail('Unknown action.');
 }
 
@@ -421,6 +445,7 @@ async function handle(req, env) {
     if (since === row.version) return json({ ok: true, unchanged: true, version: row.version });
     return json({ ok: true, version: row.version, state: JSON.parse(row.json) });
   }
+  if (path === '/api/feeds' && req.method === 'POST') return feeds(env, user, body);
   if (path === '/api/people' && req.method === 'POST') { // names only, for choosing who is responsible
     const us = (await env.DB.prepare("SELECT name,role FROM users WHERE role<>'viewer' ORDER BY name").all()).results;
     return json({ ok: true, people: us.map(u => u.name) });
@@ -451,6 +476,8 @@ async function handle(req, env) {
 export default {
   async fetch(req, env) {
     const path = new URL(req.url).pathname;
+    const cal = /^\/cal\/([0-9a-f]{64})\.ics$/.exec(path);
+    if (cal && req.method === 'GET') { try { return await icalResponse(env, cal[1]); } catch (e) { console.error(e); return new Response('Server error', { status: 500 }); } }
     if (!path.startsWith('/api/')) return env.ASSETS.fetch(req);
     try { return await handle(req, env); } catch (e) {
       console.error(e);
