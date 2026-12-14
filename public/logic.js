@@ -219,6 +219,55 @@
     return Object.assign({ ids: rows.map(r => r.id), count: rows.length, rows, mail }, mail(rows));
   }
 
+
+  /* ---------- booking-start reminders with a packing list, expiry email, usage report ---------- */
+  const escH = x => String(x == null ? '' : x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // Bookings starting within `ahead` days that haven't been reminded yet: one email per person, group and pick-up day, listing everything to pack.
+  function startReminders(state, today, sent, ahead, groupName) {
+    sent = sent || {}; ahead = Math.max(0, parseInt(ahead, 10)); if (isNaN(ahead)) ahead = 1;
+    const name = groupName || 'Hitch', limit = addDays(today, ahead);
+    const due = state.bookings.filter(b => b.status === 'booked' && b.start >= today && b.start <= limit && !sent[b.id] && state.items.some(i => i.id === b.itemId));
+    const groups = {}; for (const b of due) { const k = (b.createdBy || '') + '|' + b.borrower + '|' + b.start; (groups[k] = groups[k] || []).push(b); }
+    return Object.values(groups).map(bs => {
+      const b0 = bs[0], when = b0.start === today ? 'today' : b0.start === addDays(today, 1) ? 'tomorrow' : 'on ' + b0.start;
+      const lines = bs.map(b => { const it = state.items.find(i => i.id === b.itemId); return { text: `${b.qty}× ${it.name}`, where: it.location || '', code: it.code || '', check: (it.checklist || '').split('\n').map(x => x.trim()).filter(Boolean) }; });
+      const back = bs.reduce((m, b) => b.end > m ? b.end : m, bs[0].end), drv = bs.find(b => b.driver);
+      const head = `${b0.borrower}${b0.purpose ? ' (' + b0.purpose + ')' : ''}`;
+      const text = [`${name} – packing list`, '', `Pick-up ${when} (${b0.start}) for ${head}. Due back ${back}.`, drv ? `${DRIVER}: ${drv.driver}` : '', '', 'Tick off as you pack:']
+        .concat(lines.map(l => `[ ] ${l.text}${l.where ? ' – ' + l.where : ''}`), ['', 'On return, check:'], lines.filter(l => l.check.length).map(l => `${l.text}: ${l.check.join('; ')}`), ['', 'Print this email and take it with you, or tick it off on your phone.'])
+        .filter((x, i, a) => !(x === '' && a[i - 1] === '') ).join('\n');
+      const html = `<div style="font-family:system-ui,Arial,sans-serif;max-width:560px;color:#1d2a22"><h2 style="margin:0 0 .3rem">${escH(name)} – packing list</h2><p style="margin:.2rem 0">Pick-up <b>${escH(when)}</b> (${escH(b0.start)}) for <b>${escH(head)}</b>. Due back ${escH(back)}.${drv ? `<br>${escH(DRIVER)}: ${escH(drv.driver)}` : ''}</p>
+        <table style="border-collapse:collapse;width:100%;margin:.6rem 0">${lines.map(l => `<tr><td style="border:1px solid #ccd;padding:.4rem .6rem;width:1.5rem;font-size:1.1rem">☐</td><td style="border:1px solid #ccd;padding:.4rem .6rem"><b>${escH(l.text)}</b>${l.where ? `<br><span style="color:#66736b;font-size:.85em">📍 ${escH(l.where)}</span>` : ''}</td></tr>`).join('')}</table>
+        ${lines.some(l => l.check.length) ? `<p style="margin:.6rem 0 .2rem"><b>On return, check:</b></p><ul style="margin:0 0 .6rem 1.1rem;padding:0">${lines.filter(l => l.check.length).map(l => `<li>${escH(l.text)}: ${l.check.map(escH).join('; ')}</li>`).join('')}</ul>` : ''}
+        <p style="color:#66736b;font-size:.85em">Print this email and take it with you, or tick it off on your phone.</p></div>`;
+      return { by: b0.createdBy || '', ids: bs.map(b => b.id), subject: `${name}: pick-up ${when} – ${head}`, text, html };
+    });
+  }
+  // Rego / insurance etc. running out, for the admins' weekly email. null when nothing is close.
+  function expiryEmail(state, today, groupName) {
+    const rows = alerts(state, today, 7).filter(a => a.type === 'expiry'); if (!rows.length) return null;
+    const name = groupName || 'Hitch', n = rows.length, bad = rows.filter(r => r.level === 'danger').length;
+    return { count: n, subject: `${name}: ${n} rego / expiry date${n === 1 ? '' : 's'} to deal with${bad ? ' (' + bad + ' urgent)' : ''}`,
+      text: [`${name} – these are expiring or have expired:`, ''].concat(rows.map(r => `• ${r.title}${r.detail ? ' (' + r.detail + ')' : ''}`), ['', 'Update the date on the unit\'s page once renewed.']).join('\n'),
+      html: `<div style="font-family:system-ui,Arial,sans-serif;max-width:560px;color:#1d2a22"><h2 style="margin:0 0 .5rem">${escH(name)}</h2><p>These are expiring or have expired:</p>${rows.map(r => `<div style="margin:.4rem 0;padding:.5rem .7rem;border-left:4px solid ${r.level === 'danger' ? '#c0392b' : '#b9770e'};background:#f7f8f7"><b>${escH(r.title)}</b><br><span style="color:#66736b;font-size:.9em">${escH(r.detail || '')}</span></div>`).join('')}<p style="color:#66736b;font-size:.85em">Update the date on the unit's page once renewed.</p></div>` };
+  }
+  // How much each item is used over the last `days` days.
+  function usageReport(state, today, days) {
+    days = Math.min(730, Math.max(7, parseInt(days, 10) || 90)); const from = addDays(today, -(days - 1));
+    const rows = state.items.map(it => {
+      const bs = state.bookings.filter(b => b.itemId === it.id && (b.status === 'out' || b.status === 'returned') && b.end >= from && b.start <= today);
+      let unitDays = 0, late = 0, last = '';
+      for (const b of bs) { const a = b.start > from ? b.start : from, z = b.end < today ? b.end : today; unitDays += Math.max(0, diffDays(a, z) + 1) * b.qty;
+        if ((b.status === 'returned' && b.returnedAt && b.returnedAt > b.end) || (b.status === 'out' && b.end < today)) late++; if (b.end > last) last = b.end; }
+      const everUsed = state.bookings.filter(b => b.itemId === it.id && (b.status === 'out' || b.status === 'returned')).map(b => b.end).sort().pop() || '';
+      const issues = (it.issues || []).filter(i => i.date >= from).length;
+      return { id: it.id, name: it.name, category: it.category || '', total: it.total, bookings: bs.length, unitDays, util: Math.min(100, Math.round(unitDays / (it.total * days) * 100)), late, issues, lastUsed: everUsed };
+    });
+    const all = rows.reduce((a, r) => ({ b: a.b + r.bookings, l: a.l + r.late }), { b: 0, l: 0 });
+    return { days, from, rows: rows.sort((a, b) => b.util - a.util || b.bookings - a.bookings || a.name.localeCompare(b.name)), bookings: all.b, late: all.l,
+      idle: rows.filter(r => !r.bookings).map(r => r.name) };
+  }
+
   /* ---------- operations (mutate state, return {ok, error}) ---------- */
   const log = (s, msg, today) => { s.log.unshift({ t: today, msg, who: s.actor || '' }); if (s.log.length > 500) s.log.length = 500; };
   const nameTaken = (s, name, exceptId) =>
@@ -332,8 +381,16 @@
     s.items = s.items.filter(i => i.id !== id);
     s.items.forEach(i => { if (i.needs) i.needs = i.needs.filter(n => n.itemId !== id); });
     (s.kits || []).forEach(k => { k.lines = k.lines.filter(l => l.itemId !== id); }); s.kits = (s.kits || []).filter(k => k.lines.length); // items leaving a kit; empty kits go
+    const gone = s.bookings.filter(b => b.itemId === id);
     s.bookings = s.bookings.filter(b => b.itemId !== id);
-    log(s, `Deleted ${it.name}`, today); return { ok: true };
+    log(s, `Deleted ${it.name}`, today); return { ok: true, removed: { item: it, bookings: gone } };
+  }
+  // Undo deleting an item (admin): puts the item and its booking history back. Kit lines and "also book" links to it are not restored.
+  function restoreItem(s, d, today) {
+    const it = d && d.item; if (!it || !it.id || typeof it.name !== 'string') return { ok: false, error: 'Nothing to restore.' };
+    if (s.items.some(i => i.id === it.id || i.name.trim().toLowerCase() === it.name.trim().toLowerCase())) return { ok: false, error: 'That item has already been restored or re-added.' };
+    s.items.push(it); (Array.isArray(d.bookings) ? d.bookings : []).filter(b => b && b.itemId === it.id && !s.bookings.some(x => x.id === b.id)).forEach(b => s.bookings.push(b));
+    log(s, `Restored ${it.name}`, today); return { ok: true };
   }
   function createBookingRaw(s, d, today) {
     const it = s.items.find(i => i.id === d.itemId);
@@ -596,8 +653,18 @@
     if (s.actorRole && s.actorRole !== 'admin' && !(b.createdBy && b.createdBy === s.actor))
       return { ok: false, error: 'You can only cancel bookings you made. Ask an admin to cancel this one.' };
     const all = b.bundleGroup ? s.bookings.filter(x => x.bundleGroup === b.bundleGroup && x.status === 'booked') : [b]; // its bundle partners go too
-    all.forEach(x => { x.status = 'cancelled'; });
-    log(s, `Cancelled booking for ${b.borrower}` + (all.length > 1 ? ` (${all.length} bundled items)` : ''), today); return { ok: true, count: all.length };
+    all.forEach(x => { x.status = 'cancelled'; x.cancelledOn = today; });
+    log(s, `Cancelled booking for ${b.borrower}` + (all.length > 1 ? ` (${all.length} bundled items)` : ''), today); return { ok: true, count: all.length, ids: all.map(x => x.id) };
+  }
+  // Undo a cancel (same people rules as cancelling), as long as the gear hasn't been booked by someone else meanwhile.
+  function undoCancel(s, ids, today) {
+    const bs = (Array.isArray(ids) ? ids : [ids]).map(id => s.bookings.find(x => x.id === id)).filter(b => b && b.status === 'cancelled');
+    if (!bs.length) return { ok: false, error: 'Nothing to restore.' };
+    if (s.actorRole && s.actorRole !== 'admin' && !bs.every(b => b.createdBy && b.createdBy === s.actor)) return { ok: false, error: 'Only the person who made it, or an admin, can restore it.' };
+    for (const b of bs) { const it = s.items.find(i => i.id === b.itemId); if (!it) return { ok: false, error: 'That item no longer exists.' };
+      if (b.qty > available(it, s.bookings, b.start, b.end, today)) return { ok: false, error: `Someone has booked ${it.name} for those dates since, so it can't be restored.` }; }
+    bs.forEach(b => { b.status = 'booked'; delete b.cancelledOn; });
+    log(s, `Restored booking for ${bs[0].borrower}` + (bs.length > 1 ? ` (${bs.length} bundled items)` : ''), today); return { ok: true, count: bs.length };
   }
   // Edit a booking. Admins can edit any; other people only the ones they made. Booked: dates, quantity, who/what for, purpose.
   // Already collected (out): only the return date and purpose. Bundle partners change together. All or nothing.
@@ -761,7 +828,13 @@
       if (v) dates[r] = v;
     }
     it.units = it.units || {};
-    it.units[n] = { reg: String(d.reg || '').trim().slice(0, 40), serial: String(d.serial || '').trim().slice(0, 40), note: String(d.note || '').trim().slice(0, 200), dates };
+    const old = it.units[n] || {}, nu = { reg: String(d.reg || '').trim().slice(0, 40), serial: String(d.serial || '').trim().slice(0, 40), note: String(d.note || '').trim().slice(0, 200), dates };
+    const ch = []; // a short history of what changed (shown on the unit's page)
+    if ((old.reg || '') !== nu.reg && (old.reg || nu.reg)) ch.push(`Rego/ID ${old.reg || '–'} → ${nu.reg || '–'}`);
+    if ((old.serial || '') !== nu.serial && (old.serial || nu.serial)) ch.push(`VIN/serial ${old.serial || '–'} → ${nu.serial || '–'}`);
+    for (const r of it.requirements || []) { const a = (old.dates || {})[r] || '', b = dates[r] || ''; if (a !== b) ch.push(`${r} ${a || 'not set'} → ${b || 'cleared'}`); }
+    nu.log = (old.log || []).slice(); ch.forEach(c => nu.log.unshift({ date: today, by: s.actor || '', text: c })); nu.log = nu.log.slice(0, 40);
+    it.units[n] = nu;
     log(s, `Updated details for ${unitName(it, n)}`, today); return { ok: true };
   }
   // How far ahead to warn about dates running out: heads-up from `early` days, urgent from `late` days (and always in the last 7).
@@ -893,7 +966,7 @@
     return s;
   }
 
-  const api = { saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, expiredReqs, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, parseStates, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, companions, maxBookable, checklistLines, FAR, toISO, parse, addDays, diffDays, uid, newState, oos, holding, peak, available, stock,
+  const api = { startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, expiredReqs, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, parseStates, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, companions, maxBookable, checklistLines, FAR, toISO, parse, addDays, diffDays, uid, newState, oos, holding, peak, available, stock,
     overdueReminder, taskDue, maintenanceList, alerts, saveItem, deleteItem, createBooking, createBookings, cancelBooking, editBooking, checkOut, checkOutMany, returnMany,
     returnBooking, reportIssue, resolveIssue, addTask, deleteTask, completeTask,
     savePatrol, deletePatrol, saveEvent, deleteEvent, saveEventPatrol, deleteEventPatrol, moveEventReturn, labelFor, membersFor, parseMembers };

@@ -560,6 +560,32 @@ t('purchase date and value', () => {
   const v = L.totalValue(s); assert(v.total >= 79.8 && v.missing >= 1);
   assert.strictEqual(L.saveItem(s, { id: a.id, name: 'Pot', total: 4, value: '' }, T).item.value, null); // can be cleared
 });
+t('packing-list reminders: one email per pickup, bundles together, only once', () => {
+  const s = L.newState(); const tent = L.saveItem(s, { name: 'Tent', total: 4, location: 'Shed A', checklist: 'Pegs\nPoles' }, '2026-12-01').item, gas = L.saveItem(s, { name: 'Gas bottle', total: 4 }, '2026-12-01').item;
+  s.actor = 'Ann'; const a = L.createBooking(s, { itemId: tent.id, qty: 2, start: '2026-12-10', end: '2026-12-12', borrower: 'Cubs', purpose: 'Camp' }, '2026-12-01');
+  L.createBooking(s, { itemId: gas.id, qty: 1, start: '2026-12-10', end: '2026-12-12', borrower: 'Cubs' }, '2026-12-01'); L.createBooking(s, { itemId: gas.id, qty: 1, start: '2026-12-20', end: '2026-12-21', borrower: 'Later' }, '2026-12-01');
+  const m = L.startReminders(s, '2026-12-09', {}, 1, 'Grp'); assert(m.length === 1 && m[0].by === 'Ann' && m[0].ids.length === 2);
+  assert(/\[ \] 2× Tent – Shed A/.test(m[0].text) && /\[ \] 1× Gas bottle/.test(m[0].text) && /tomorrow/.test(m[0].subject) && /☐/.test(m[0].html) && /Pegs; Poles/.test(m[0].text));
+  assert(L.startReminders(s, '2026-12-08', {}, 1, 'Grp').length === 0);
+  assert(L.startReminders(s, '2026-12-09', { [m[0].ids[0]]: 1, [m[0].ids[1]]: 1 }, 1, 'Grp').length === 0);
+});
+t('expiry email, usage report, undo cancel and undo delete, unit history', () => {
+  const s = L.newState(); const v = L.saveItem(s, { name: 'Trailer', total: 2, kind: 'trailer' }, '2026-12-01').item; s.actor = 'Ann';
+  assert(L.expiryEmail(s, '2026-12-01', 'G') === null);
+  L.saveUnit(s, v.id, 1, { reg: 'AB1', serial: 'V1', dates: { 'Rego expiry': '2026-12-20' } }, '2026-12-01');
+  const e = L.expiryEmail(s, '2026-12-01', 'G'); assert(e && e.count === 1 && /Trailer #1/.test(e.text));
+  L.saveUnit(s, v.id, 1, { reg: 'AB1', serial: 'V1', dates: { 'Rego expiry': '2027-12-20' } }, '2026-12-02');
+  assert(v.units[1].log.length >= 2 && /Rego expiry 2026-12-20 → 2027-12-20/.test(v.units[1].log[0].text));
+  const b = L.createBooking(s, { itemId: v.id, qty: 1, start: '2026-12-05', end: '2026-12-06', borrower: 'X', driver: 'Pat' }, '2026-12-02').booking;
+  const c = L.cancelBooking(s, b.id, '2026-12-02'); assert(c.ok && c.ids[0] === b.id && b.status === 'cancelled');
+  assert(L.undoCancel(s, c.ids, '2026-12-02').ok && b.status === 'booked' && !L.undoCancel(s, c.ids, '2026-12-02').ok);
+  s.bookings.push({ id: 'o', itemId: v.id, qty: 1, start: '2026-11-01', end: '2026-11-10', status: 'returned', returnedAt: '2026-11-12', returned: 1, borrower: 'Y' });
+  const u = L.usageReport(s, '2026-12-02', 90); assert(u.rows[0].bookings === 1 && u.rows[0].late === 1 && u.late === 1 && u.rows[0].unitDays === 10);
+  const g = L.saveItem(s, { name: 'Lantern', total: 1 }, '2026-12-02').item; assert(L.usageReport(s, '2026-12-02', 90).idle.includes('Lantern'));
+  s.bookings = s.bookings.filter(x => x.id !== b.id);
+  const d = L.deleteItem(s, g.id, '2026-12-02'); assert(d.ok && d.removed.item.id === g.id && !s.items.some(i => i.id === g.id));
+  assert(L.restoreItem(s, d.removed, '2026-12-02').ok && s.items.some(i => i.id === g.id) && !L.restoreItem(s, d.removed, '2026-12-02').ok);
+});
 t('teams: admin-made groups of leaders share bookings, and can be given Maintenance', () => {
   const s = { items: [], bookings: [], patrols: [], events: [], log: [], settings: {} };
   assert(!L.saveTeam(s, { name: ' ' }, '2026-12-01').ok);

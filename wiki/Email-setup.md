@@ -28,3 +28,10 @@ Use a dedicated mailbox such as `hitch@yourgroup.org.au`. You need Workspace adm
 - Secrets are added in the Cloudflare dashboard, never in the repo.
 - If a secret is wrong, the test button shows the error from the provider.
 - Email addresses are visible to admins only.
+
+## Packing-list and expiry emails
+Two more emails go out once the email summary is switched on (Settings → Email summary):
+- **Packing list before pick-up.** The morning before a booking starts (you can change this to 0-3 days), whoever made the booking gets an email listing everything for that pick-up, with tick boxes, where each item is stored and the return checklist. It can be printed or ticked off on a phone. If the person has no email on their account, it goes to the summary addresses instead.
+- **Rego and insurance dates.** On Mondays the summary addresses get a list of any trailer or boat date that is close or has passed. Nothing is sent when nothing is close.
+
+Both can be turned off in the same card.

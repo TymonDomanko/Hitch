@@ -41,14 +41,16 @@
     render(); notifyUrgent(); openFromHash();
   }
   const now = new Date();
-  let unitFilter = '', bq = '', menuOpen = false, view = 'dashboard', cal = { y: now.getFullYear(), m: now.getMonth(), item: '', cat: '' }, bkTab = 'active', q = '', catf = '';
+  let repDays = 90, unitFilter = '', bq = '', menuOpen = false, view = 'dashboard', cal = { y: now.getFullYear(), m: now.getMonth(), item: '', cat: '' }, bkTab = 'active', q = '', catf = '';
 
   const rehomeToast = () => { const t = $('#toast'); if (t.parentNode !== document.body) document.body.appendChild(t); };
   document.addEventListener('close', e => { if (e.target.tagName === 'DIALOG') rehomeToast(); }, true); // a toast raised as a dialog closes carries on showing
-  function toast(m) {
+  function toast(m, undo) {
     const t = $('#toast'), host = [$('#cdlg'), $('#dlg')].find(x => x && x.open) || document.body; // an open dialog sits above the page, so the toast has to live inside it
     if (t.parentNode !== host) host.appendChild(t);
-    t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3200);
+    t.textContent = m; t.classList.toggle('act', !!undo);
+    if (undo) { const b = document.createElement('button'); b.textContent = 'Undo'; b.className = 'sm'; b.style.marginLeft = '.8rem'; b.onclick = async () => { t.classList.remove('show'); const r = await undo(); if (r && r.ok === false) toast(r.error); else toast('Undone'); }; t.appendChild(b); }
+    t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), undo ? 9000 : 3200);
   }
   // In-app confirmation (replaces the browser's plain OK/Cancel popup). Resolves true/false.
   function ask(msg, ok) {
@@ -77,8 +79,10 @@
   document.addEventListener('input', e => { if (e.target.matches && e.target.matches('input[type=date]')) linkDates(document, e.target); });
   document.addEventListener('change', e => { if (e.target.matches && e.target.matches('input[type=date]')) linkDates(document, e.target); });
   function dialog(html, onSubmit) {
-    const d = $('#dlg'); rehomeToast();
+    const d = $('#dlg'); rehomeToast(); const opener = document.activeElement;
     d.innerHTML = html;
+    const h = d.querySelector('h2'); if (h) { h.id = 'dlgtitle'; d.setAttribute('aria-labelledby', 'dlgtitle'); } d.setAttribute('role', 'dialog');
+    d.addEventListener('close', () => { if (opener && document.contains(opener) && opener.focus) opener.focus(); }, { once: true });
     linkDates(d);
     let dirty = false;
     const tryClose = async () => { if (dirty && !await ask('Discard what you typed?', 'Discard')) return; d.close(); };
@@ -146,16 +150,16 @@
     const al = alertsNow();
     if (!me.email) setTimeout(needEmail, 0);
     const urgent = me.role === 'admin' ? al.filter(a => a.level !== 'info').length : al.filter(a => a.bookingId && a.level !== 'info' && (S.bookings.find(b => b.id === a.bookingId) || {}).createdBy === me.name).length;
-    const tabs = [['dashboard', me.role === 'admin' ? 'Dashboard' : 'Home'], ['calendar', 'Calendar'], ['bookings', me.role === 'admin' ? 'Bookings' : 'All bookings'], ['items', 'Items'], ['teams', 'Patrols & Events'], ['maint', 'Maintenance'], ['settings', 'Settings']].filter(([k]) => me.role === 'admin' || !((k === 'maint' && !(me.role === 'leader' && myAccess().maintenance)) || (k === 'teams' && me.role === 'viewer')));
+    const tabs = [['dashboard', me.role === 'admin' ? 'Dashboard' : 'Home'], ['calendar', 'Calendar'], ['bookings', me.role === 'admin' ? 'Bookings' : 'All bookings'], ['items', 'Items'], ['teams', 'Patrols & Events'], ['maint', 'Maintenance'], ['reports', 'Reports'], ['settings', 'Settings']].filter(([k]) => me.role === 'admin' || !(k === 'reports' || (k === 'maint' && !(me.role === 'leader' && myAccess().maintenance)) || (k === 'teams' && me.role === 'viewer')));
     if (!tabs.some(([k]) => k === view)) view = 'dashboard';
     $('#nav').classList.toggle('open', menuOpen); $('#menubtn').style.visibility = ''; $('#quickadd').style.display = can() && S ? '' : 'none';
     $('#menulabel').textContent = (tabs.find(([k]) => k === view) || ['', 'Menu'])[1].replace(/\d+$/, '');
-    $('#nav').innerHTML = tabs.map(([k, n]) => `<button data-act="nav" data-v="${k}" class="${view === k ? 'on' : ''}">${n}${k === 'dashboard' && urgent ? `<span class="badge">${urgent}</span>` : ''}</button>`).join('') + '<button class="navout" data-act="logout">Sign out</button>';
+    $('#nav').innerHTML = tabs.map(([k, n]) => `<button data-act="nav" data-v="${k}" ${view === k ? 'aria-current="page"' : ''} class="${view === k ? 'on' : ''}">${n}${k === 'dashboard' && urgent ? `<span class="badge">${urgent}</span>` : ''}</button>`).join('') + '<button class="navout" data-act="logout">Sign out</button>';
     const foldKey = view === 'settings';
-    $('#view').innerHTML = (demoMode ? `<div class="card" style="background:#eef6ff;border-color:#9cc3ee"><div class="row"><span class="sp small">🧪 <b>Demo</b>: example data that resets every night. Email, passwords and team changes are switched off.</span><button class="sm" data-act="tour">Take the tour</button></div></div>` : '') + ({ dashboard, calendar, bookings, items, teams, maint, settings }[view])(al);
+    $('#view').innerHTML = (demoMode ? `<div class="card" style="background:#eef6ff;border-color:#9cc3ee"><div class="row"><span class="sp small">🧪 <b>Demo</b>: example data that resets every night. Email, passwords and team changes are switched off.</span><button class="sm" data-act="tour">Take the tour</button></div></div>` : '') + ({ dashboard, calendar, bookings, items, teams, maint, settings, reports }[view])(al);
     if (view === 'settings') foldSections();
     tourHl();
-    if (!tour && S && !localStorage.getItem('tour-done') && (demoMode || (isAdmin() && !S.items.length))) setTimeout(startTour, 400);
+    if (!tour && S && !localStorage.getItem('tour-done') && (demoMode || (isAdmin() && !S.items.length) || (!isAdmin() && S.items.length))) setTimeout(startTour, 400);
   }
 
   /* ---------- guided tour ---------- */
@@ -170,19 +174,28 @@
     ['settings', 'Settings', 'Team and invite links, the email summary, warnings, and backups. You can retake this tour any time from here.'],
   ];
   function startTour() { tour = { i: 0 }; tourShow(); }
+  // The tour only covers what this person's role can use
+  function steps() {
+    const role = me ? me.role : 'admin', t = TOUR.slice();
+    if (role === 'admin') return t.concat([['reports', 'Reports', 'See which items are used most, which sit idle, and how often things come back late. Download it as a spreadsheet.']]);
+    const home = role === 'leader' ? 'Your Home page. It shows only your bookings and anything about them that needs doing, plus your team\'s bookings if an admin put you in one.' : 'Your Home page. It lists what is booked over the next two weeks.';
+    const keep = role === 'leader' ? ['Items', 'Bookings', 'Check out and return', 'Calendar', 'Patrols & Events', 'Settings'] : ['Items', 'Calendar', 'Settings'];
+    const out = t.filter(x => keep.includes(x[1])).map(x => x[1] === 'Settings' ? ['settings', 'Settings', 'Change your email or password, and retake this tour any time from here.'] : x);
+    return [['dashboard', role === 'leader' ? 'Home' : 'Home', home]].concat(out);
+  }
   function tourShow() {
     let el = $('#tour'); if (!el) { el = document.createElement('div'); el.id = 'tour'; document.body.appendChild(el); }
     if (!tour) { el.remove(); tourHl(); return; }
-    const [v, title, text] = TOUR[tour.i];
+    const [v, title, text] = steps()[tour.i];
     if (view !== v) { view = v; render(); }
-    el.innerHTML = `<div class="small muted">Step ${tour.i + 1} of ${TOUR.length}</div><h3 style="margin:.1rem 0">${title}</h3><div class="small">${text}</div>
+    el.innerHTML = `<div class="small muted">Step ${tour.i + 1} of ${steps().length}</div><h3 style="margin:.1rem 0">${title}</h3><div class="small">${text}</div>
       <div class="row" style="margin-top:.5rem"><button data-act="tourend">Skip</button><span class="sp"></span>${tour.i ? '<button data-act="tourback">Back</button>' : ''}<button class="pri" data-act="tournext">${tour.i === TOUR.length - 1 ? 'Done' : 'Next'}</button></div>`;
     tourHl();
   }
   function tourHl() {
     document.querySelectorAll('.tour-hl').forEach(x => x.classList.remove('tour-hl'));
     if (!tour) return;
-    const b = document.querySelector('#nav [data-v="' + TOUR[tour.i][0] + '"]'); if (b) b.classList.add('tour-hl');
+    const b = document.querySelector('#nav [data-v="' + steps()[tour.i][0] + '"]'); if (b) b.classList.add('tour-hl');
   }
 
   function alertHtml(a) {
@@ -339,7 +352,7 @@
     const btns = b.status === 'booked' ? `<button class="sm pri" data-act="checkout" data-id="${b.id}">Check out</button>${canEdit(b)?`<button class="sm" data-act="cancel" data-id="${b.id}">Cancel</button>`:''}`
       : b.status === 'out' ? `<button class="sm pri" data-act="return" data-id="${b.id}">Return</button>` : '';
     const edt = canEdit(b) ? `<button class="sm" data-act="editbooking" data-id="${b.id}">✎ Edit</button>` : '';
-    return `<div class="card row"><div class="sp"><b>${b.qty}× ${esc(it.name)}</b> ${bookingStatus(b)}${b.status === 'out' && b.returned ? ` <span class="tag amb">${left} still out</span>` : ''}
+    return `<div class="card row tap" data-act="item" data-id="${b.itemId}"><div class="sp"><b>${b.qty}× ${esc(it.name)}</b> ${bookingStatus(b)}${b.status === 'out' && b.returned ? ` <span class="tag amb">${left} still out</span>` : ''}
       <div class="small muted">${esc(b.borrower)}${b.purpose ? ' · ' + esc(b.purpose) : ''} · ${fd(b.start)} → ${fd(b.end)}</div>
       ${b.driver ? `<div class="small muted">🚗 ${esc(L.DRIVER)}: ${esc(b.driver)}</div>` : ''}${b.createdBy ? `<div class="small muted">👤 Responsible: ${esc(b.createdBy)}${canEdit(b) ? ` · <a href="#" data-act="handover" data-id="${b.id}">hand over</a>` : ''}</div>` : ''}${members(b)}${partners(b)}${checkSummary(b)}${stateSummary(b)}</div>${edt}${btns}</div>`;
   }
@@ -854,7 +867,7 @@
       ks.onchange = () => { const v = !!ks.value; $('#kindhint').style.display = v ? '' : 'none'; $('#trackedrow').style.display = v ? 'none' : 'flex'; if (v) tk.checked = true; }; }
     $('#needs').addEventListener('click', e => { if (e.target.matches('.n-del')) e.target.closest('.needrow').remove(); });
     const del = $('#delitem');
-    if (del) del.onclick = async () => { if (!await ask('Delete this item and its booking history?')) return; const r = await call('deleteItem', id); if (r.ok) closeDlg(); else $('#dlg .err').textContent = r.error; };
+    if (del) del.onclick = async () => { if (!await ask('Delete this item and its booking history?')) return; const r = await call('deleteItem', id); if (r.ok) { closeDlg(); toast('Item deleted', () => call('restoreItem', r.removed)); } else $('#dlg .err').textContent = r.error; };
   }
   const money = n => '$' + Number(n).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   // "Bought 12 Mar 2023 · $120.00 each · $1,200.00 for all 10"
@@ -927,6 +940,17 @@
     const reqs = (it.requirements || []).map(r => { const d = dt[r] ? L.diffDays(t, dt[r]) : null; return `<div class="small">${esc(r)}: ${dt[r] ? `<b>${fd(dt[r])}</b> <span class="tag ${d < 0 || d <= 7 ? 'red' : d <= w.early ? 'amb' : 'grn'}">${d < 0 ? 'expired' : d === 0 ? 'today' : d + ' days'}</span>` : '<span class="muted">date not set</span>'}</div>`; }).join('');
     return (bits.length ? `<div class="small" style="margin:.3rem 0">${bits.join(' · ')}</div>` : '') + reqs + (u.note ? `<div class="small muted">${esc(u.note)}</div>` : '');
   }
+  // One timeline for a unit: bookings, problems reported and fixed, and changes to its details and dates.
+  function unitTimeline(it, n, u) {
+    const ev = [];
+    S.bookings.filter(b => b.itemId === it.id && (b.units || []).includes(n) && b.status !== 'cancelled' && b.status !== 'booked').forEach(b => {
+      const late = b.status === 'returned' && b.returnedAt && b.returnedAt > b.end;
+      ev.push({ d: b.start, t: `🚚 ${b.status === 'out' ? 'Out with' : 'Used by'} <b>${esc(b.borrower)}</b>, ${fd(b.start)} → ${fd(b.end)}${b.driver ? ' · ' + esc(b.driver) + ' driving' : ''}${late ? ' <span class="tag amb">returned late</span>' : ''}` }); });
+    (it.issues || []).filter(x => x.unit === n).forEach(x => { ev.push({ d: x.date, t: `🔧 Problem: ${esc(x.note)}` }); if (x.resolved) ev.push({ d: x.resolvedOn || x.date, t: `✔ Fixed: ${esc(x.note)}${x.fix ? ' → ' + esc(x.fix) : ''}` }); });
+    ((u && u.log) || []).forEach(l => ev.push({ d: l.date, t: `✎ ${esc(l.text)}${l.by ? ' <span class="muted">– ' + esc(l.by) + '</span>' : ''}` }));
+    ev.sort((a, b) => b.d.localeCompare(a.d));
+    return ev.length ? `<h3>History</h3><div class="small" style="max-height:30vh;overflow:auto">${ev.slice(0, 40).map(e => `<div style="padding:.15rem 0"><span class="muted">${fd(e.d)}</span> ${e.t}</div>`).join('')}</div>` : '';
+  }
   function unitDialog(itemId, n) {
     const it = item(itemId); if (!it) return toast('That item no longer exists.');
     if (!it.tracked) return itemDetail(itemId);
@@ -944,8 +968,7 @@
       ${u.held ? `<div class="card"><div class="small">With <b>${esc(u.held.borrower)}</b>, due back ${fd(u.held.end)}</div>${editor ? `<div class="row" style="margin-top:.4rem"><button class="sm pri" data-act="return" data-id="${u.held.id}">↩ Return</button></div>` : ''}</div>` : ''}
       ${editor && !u.issues.length && !u.held ? cands.map(b => `<div class="card"><div class="small"><b>${esc(b.borrower)}</b> – ${b.qty} × ${esc(it.name)}, ${fd(b.start)} → ${fd(b.end)}${(b.units || []).length ? ` · ${b.units.length} of ${b.qty} scanned` : ''}</div><div class="row" style="margin-top:.4rem"><button class="sm pri" data-act="unitco" data-booking="${b.id}" data-item="${it.id}" data-n="${n}">${b.status === 'booked' ? 'Check out for them' : 'Add to their checkout'}</button></div></div>`).join('') : ''}
       ${editor && u.state === 'store' && !cands.length ? `<div class="row" style="margin:.5rem 0"><button data-act="newbooking" data-item="${it.id}">+ Book it</button></div>` : ''}
-      ${hist.length ? `<h3>Recent</h3><div class="small">${hist.map(b => `<div><span class="muted">${fd(b.start)} → ${fd(b.end)}</span> ${esc(b.borrower)}${b.status === 'out' ? ' (out)' : ''}</div>`).join('')}</div>` : ''}
-      ${done.length ? `<h3>Fixed before</h3><div class="small">${done.map(x => `<div><span class="muted">${fd(x.resolvedOn)}</span> ${esc(x.note)}${x.fix ? ' → ' + esc(x.fix) : ''}</div>`).join('')}</div>` : ''}
+      ${unitTimeline(it, n, (it.units || {})[n])}
       <div class="row" style="margin-top:1rem"><button data-act="item" data-id="${it.id}">All ${esc(it.name)}</button><span class="sp"></span><button data-close>Close</button></div>`);
   }
   // live "x of y assigned" under each condition box
@@ -1038,6 +1061,18 @@
   }
 
   /* settings */
+  /* reports (admin) */
+  function reports() {
+    const r = L.usageReport(S, todayStr(), repDays), pct = n => `<div class="bar" style="width:90px;display:inline-block;vertical-align:middle"><i class="b-out" style="width:${n}%"></i></div> ${n}%`;
+    const top = r.rows.filter(x => x.bookings).slice(0, 5), used = r.rows.filter(x => x.bookings).length;
+    return `<div class="row"><h2 class="sp">Reports</h2><select id="repdays" style="width:auto">${[[30, 'Last 30 days'], [90, 'Last 90 days'], [180, 'Last 6 months'], [365, 'Last 12 months']].map(([v, n]) => `<option value="${v}" ${repDays === v ? 'selected' : ''}>${n}</option>`).join('')}</select><button data-act="repcsv">⬇ Download CSV</button></div>
+    <div class="grid"><div class="stat"><b>${r.bookings}</b><span>bookings</span></div><div class="stat"><b>${used}/${r.rows.length}</b><span>items used</span></div><div class="stat"><b>${r.bookings ? Math.round(r.late / r.bookings * 100) : 0}%</b><span>came back late</span></div><div class="stat"><b>${r.idle.length}</b><span>never booked</span></div></div>
+    ${top.length ? `<h3>Most used</h3><div class="card small">${top.map(x => `<div class="row"><span class="sp">${esc(x.name)}</span><span class="muted">${x.bookings} booking${x.bookings === 1 ? '' : 's'}</span></div>`).join('')}</div>` : ''}
+    ${r.idle.length ? `<h3>Not used in this period <span class="muted small">(${r.idle.length})</span></h3><div class="card small">${r.idle.map(esc).join(', ')}<div class="muted" style="margin-top:.3rem">Worth checking whether you still need these.</div></div>` : ''}
+    <h3>All items</h3><div style="overflow-x:auto"><table style="width:100%"><tr class="small muted"><th align="left">Item</th><th align="right">Bookings</th><th align="left">Use of the stock</th><th align="right">Late</th><th align="right">Problems</th><th align="left">Last used</th></tr>
+    ${r.rows.map(x => `<tr><td>${esc(x.name)}${x.category ? ` <span class="muted small">${esc(x.category)}</span>` : ''}</td><td align="right">${x.bookings}</td><td>${pct(x.util)}</td><td align="right">${x.late || '–'}</td><td align="right">${x.issues || '–'}</td><td class="small">${x.lastUsed ? fd(x.lastUsed) : '–'}</td></tr>`).join('')}</table></div>
+    <div class="small muted" style="margin-top:.5rem">“Use of the stock” is the share of all the days in this period that an item's units were out or booked. Only collected (out or returned) bookings count.</div>`;
+  }
   // Settings is long, so every titled section folds away (remembers what you opened while you stay on the page)
   const openSec = new Set();
   function foldSections() {
@@ -1101,6 +1136,10 @@
       <label style="display:flex;gap:.5rem;align-items:center;color:inherit"><input type="checkbox" id="dg-od" ${c.overdue !== false ? 'checked' : ''}> <b>Also email when something is overdue</b></label>
       <div class="small muted">Sent to the same addresses as soon as a return is late, then repeated until it's back. Not limited to the schedule above.</div>
       <label>Repeat the reminder every (days)</label><input type="number" id="dg-every" min="1" max="14" value="${c.every || 2}">
+      <label style="display:flex;gap:.5rem;align-items:center;color:inherit"><input type="checkbox" id="dg-st" ${c.start !== false ? 'checked' : ''}> <b>Email the booker a packing list before pick-up</b></label>
+      <div class="small muted">Each person gets the list of everything they booked for a pick-up, with tick boxes and where it's stored, so it can be printed or ticked off on a phone.</div>
+      <label>Send it this many days before (0 = the morning of)</label><input type="number" id="dg-std" min="0" max="3" value="${c.startDays == null ? 1 : c.startDays}">
+      <label style="display:flex;gap:.5rem;align-items:center;color:inherit"><input type="checkbox" id="dg-ex" ${c.expiry !== false ? 'checked' : ''}> <b>Mondays: email about rego / insurance dates coming up</b></label>
       <div class="err" id="dg-err"></div>
       <div class="row" style="margin-top:.6rem"><button class="pri" data-act="digestsave">Save</button><button data-act="digesttest" ${digData.emailReady ? '' : 'disabled'}>Send a test now</button></div></div>`;
   }
@@ -1185,7 +1224,7 @@
     expirywarn: async () => { const r = await call('setExpiryWarn', $('#ew-early').value, $('#ew-late').value); if (r.ok) toast('Saved'); else $('#ew-err').textContent = r.error; },
     readywarn: async () => { const r = await call('setReadyWarn', $('#rw-early').value, $('#rw-late').value); if (r.ok) toast('Saved'); else $('#rw-err').textContent = r.error; },
     digestsave: async () => {
-      const r = await api('/api/admin', { action: 'digestSave', enabled: $('#dg-on').checked, to: $('#dg-to').value, freq: $('#dg-freq').value, soon: $('#dg-soon').value, tz: $('#dg-tz').value, overdue: $('#dg-od').checked, every: $('#dg-every').value });
+      const r = await api('/api/admin', { action: 'digestSave', enabled: $('#dg-on').checked, to: $('#dg-to').value, freq: $('#dg-freq').value, soon: $('#dg-soon').value, tz: $('#dg-tz').value, overdue: $('#dg-od').checked, every: $('#dg-every').value, start: $('#dg-st').checked, startDays: $('#dg-std').value, expiry: $('#dg-ex').checked });
       if (r.ok) { toast('Saved'); loadAdmin(); } else $('#dg-err').textContent = r.error;
     },
     digesttest: async () => {
@@ -1196,7 +1235,7 @@
     },
     retry: () => { bootError = null; render(); boot(); },
     editbooking: e => { const b = S.bookings.find(x => x.id === e.id); if (b) bookingForm(Object.assign({}, b), b); },
-    cancel: async e => { if (!await ask('Cancel this booking?')) return; const r = await call('cancelBooking', e.id); if (r.ok) closeDlg(); else toast(r.error); },
+    cancel: async e => { if (!await ask('Cancel this booking?', 'Yes, cancel it')) return; const r = await call('cancelBooking', e.id); if (r.ok) { closeDlg(); toast('Booking cancelled', () => call('undoCancel', r.ids)); } else toast(r.error); },
     return: e => returnForm(e.id),
     sheet: () => sheetForm(),
     unitdetails: e => unitDetailsForm(e.item, parseInt(e.n, 10)),
@@ -1211,6 +1250,9 @@
       touched.forEach(inp => { const row = inp.closest('label,.row,.card,div') || inp; row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash'); });
       toast(short.length ? `Filled in, but not enough free of: ${short.join(', ')}` : `Filled in ${k.name}`);
     },
+    repcsv: () => { const r = L.usageReport(S, todayStr(), repDays), q = v => '"' + String(v).replace(/"/g, '""') + '"';
+      const csv = ['Item,Category,Owned,Bookings,Unit-days used,Use %,Late returns,Problems,Last used'].concat(r.rows.map(x => [q(x.name), q(x.category), x.total, x.bookings, x.unitDays, x.util, x.late, x.issues, x.lastUsed].join(','))).join('\n');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'usage-' + todayStr() + '.csv'; a.click(); },
     unitfilter: e => { unitFilter = e.v; itemDetail(e.id); },
     editteam: e => teamForm(e.id),
     more: e => { showMore[e.lv] = !showMore[e.lv]; render(); },
@@ -1229,7 +1271,7 @@
     demologin: async e => { const r = await api('/api/demo', { role: e.role }); if (!r.ok) return toast(r.error); await boot(); },
     demoreset: async () => { if (!await ask('Put the demo back to the example data?')) return; const r = await api('/api/demo/reset', {}); if (r.ok) { toast('Demo reset'); refresh(); } else toast(r.error); },
     tour: () => startTour(),
-    tournext: () => { if (tour.i >= TOUR.length - 1) return A.tourend(); tour.i++; tourShow(); },
+    tournext: () => { if (tour.i >= steps().length - 1) return A.tourend(); tour.i++; tourShow(); },
     tourback: () => { tour.i = Math.max(0, tour.i - 1); tourShow(); },
     tourend: () => { tour = null; localStorage.setItem('tour-done', '1'); tourShow(); view = 'dashboard'; render(); },
     gshide: () => { localStorage.setItem('gs-hide', '1'); render(); },
@@ -1278,6 +1320,7 @@
     e.preventDefault(); if (A[t.dataset.act]) A[t.dataset.act](t.dataset);
   });
   document.addEventListener('input', e => {
+    if (e.target.id === 'repdays') { repDays = parseInt(e.target.value, 10); render(); }
     if (e.target.id === 'bq') { bq = e.target.value; const p = e.target.selectionStart; render(); const n = $('#bq'); n.focus(); n.setSelectionRange(p, p); }
     if (e.target.id === 'q') { q = e.target.value; const p = e.target.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(p, p); }
     if (e.target.id === 'soon') { prefs.soonDays = Math.max(1, parseInt(e.target.value, 10) || 7); savePrefs(); }

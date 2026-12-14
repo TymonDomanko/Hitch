@@ -112,3 +112,7 @@ details.more{margin:.8rem 0;border:1px solid var(--bd);border-radius:8px;padding
 #quickadd{display:none}
 @media(min-width:701px){#quickadd{display:none!important}}
 @media(max-width:700px){#quickadd{display:inline-block;margin-left:auto;padding:0 .8rem;font-size:1.3rem;line-height:1}#quickadd+#menubtn{margin-left:.4rem!important}#quickadd[style*="none"]+#menubtn{margin-left:auto!important}}
+#toast.act{pointer-events:auto}
+.skip{position:absolute;left:-999px;top:0;background:#fff;color:#000;padding:.5rem 1rem;z-index:50}.skip:focus{left:.5rem;top:.5rem}
+.card.tap{cursor:pointer}.card.tap:hover{background:#f7faf8}
+:focus-visible{outline:2px solid #f90;outline-offset:2px}

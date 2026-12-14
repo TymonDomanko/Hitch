@@ -20,7 +20,7 @@ const OPS = {
   saveItem: 'leader', createBooking: 'leader', createBookings: 'leader', checkOutMany: 'leader', returnMany: 'leader', cancelBooking: 'leader', editBooking: 'leader', setResponsible: 'leader', saveUnit: 'leader', checkOut: 'leader', returnBooking: 'leader',
   reportIssue: 'leader', reportUnitIssue: 'leader', setLevels: 'leader', moveState: 'leader', scanCheckOut: 'leader', resolveIssue: 'leader', addTask: 'leader', deleteTask: 'leader', completeTask: 'leader',
   saveKit: 'leader', deleteKit: 'leader', savePatrol: 'leader', deletePatrol: 'leader', saveEvent: 'leader', deleteEvent: 'leader', saveEventPatrol: 'leader', moveEventReturn: 'leader', deleteEventPatrol: 'leader',
-  deleteItem: 'admin', setReadyWarn: 'admin', setExpiryWarn: 'admin', saveTeam: 'admin', deleteTeam: 'admin', replaceState: 'admin',
+  deleteItem: 'admin', setReadyWarn: 'admin', setExpiryWarn: 'admin', saveTeam: 'admin', deleteTeam: 'admin', restoreItem: 'admin', undoCancel: 'leader', replaceState: 'admin',
 };
 const MAX_JSON = 1800000; // D1 rows are limited to 2 MB
 const DEMO_MAX_JSON = 400000; // the public demo is kept small
@@ -133,7 +133,7 @@ async function applyOp(env, user, op, args, today) {
 }
 
 /* ---------- email digest (daily cron; sent through Resend) ---------- */
-const DIGEST_DEFAULT = { enabled: false, to: [], freq: 'daily', soon: 7, tz: 'Australia/Sydney', lastSent: '', overdue: true, every: 2 };
+const DIGEST_DEFAULT = { enabled: false, to: [], freq: 'daily', soon: 7, tz: 'Australia/Sydney', lastSent: '', overdue: true, every: 2, start: true, startDays: 1, expiry: true };
 const getDigest = async env => {
   const r = await env.DB.prepare("SELECT value FROM meta WHERE key='digest'").first();
   return Object.assign({}, DIGEST_DEFAULT, r ? JSON.parse(r.value) : {});
@@ -239,6 +239,37 @@ async function runOverdue(env) {
   return Object.assign(last, { count: m.count, sent });
 }
 
+// Packing-list reminder to whoever made a booking, shortly before it starts (falls back to the summary addresses if they have no email).
+async function runStart(env) {
+  const cfg = await getDigest(env);
+  if (!cfg.enabled || !cfg.start) return { ok: true, skipped: 'off' };
+  const today = localToday(cfg.tz), state = JSON.parse((await env.DB.prepare('SELECT json FROM state WHERE id=1').first()).json);
+  L.migrateBundles(state);
+  const row = await env.DB.prepare("SELECT value FROM meta WHERE key='startSent'").first(), sent = row ? JSON.parse(row.value) : {};
+  const ms = L.startReminders(state, today, sent, cfg.startDays, await group(env)); let n = 0;
+  for (const m of ms) {
+    const u = m.by ? await env.DB.prepare('SELECT email FROM users WHERE lower(name)=?').bind(m.by.toLowerCase()).first() : null;
+    const to = u && u.email ? [u.email] : cfg.to; if (!to.length) continue;
+    const r = await sendEmail(env, to, m.subject, m.text, m.html); if (r.ok) { n++; m.ids.forEach(id => { sent[id] = today; }); }
+  }
+  if (n) { const live = {}; for (const b of state.bookings) if (b.status === 'booked' && sent[b.id]) live[b.id] = sent[b.id];
+    await env.DB.prepare("INSERT OR REPLACE INTO meta (key,value) VALUES ('startSent',?)").bind(JSON.stringify(live)).run(); }
+  return { ok: true, sent: n };
+}
+
+// Weekly (Mondays) email to the summary addresses about rego / insurance dates that are close or past.
+async function runExpiry(env) {
+  const cfg = await getDigest(env);
+  if (!cfg.enabled || !cfg.expiry || !cfg.to.length) return { ok: true, skipped: 'off' };
+  const today = localToday(cfg.tz); if (localDow(cfg.tz) !== 'Mon') return { ok: true, skipped: 'not Monday' };
+  const row = await env.DB.prepare("SELECT value FROM meta WHERE key='expirySent'").first(); if (row && row.value === today) return { ok: true, skipped: 'already sent' };
+  const state = JSON.parse((await env.DB.prepare('SELECT json FROM state WHERE id=1').first()).json), m = L.expiryEmail(state, today, await group(env));
+  if (!m) return { ok: true, skipped: 'nothing expiring' };
+  const r = await sendEmail(env, cfg.to, m.subject, m.text, m.html);
+  if (r.ok) await env.DB.prepare("INSERT OR REPLACE INTO meta (key,value) VALUES ('expirySent',?)").bind(today).run();
+  return r;
+}
+
 async function admin(env, user, body, url) {
   if (user.role !== 'admin') return fail('Admins only.', 403);
   if (isDemo(env) && !['list', 'digestGet'].includes(body.action)) return fail(DEMO_BLOCKED, 403);
@@ -293,7 +324,7 @@ async function admin(env, user, body, url) {
       const soon = Math.min(60, Math.max(1, parseInt(body.soon, 10) || 7)), tz = String(body.tz || 'Australia/Sydney');
       if (!validTz(tz)) return fail('Unknown time zone.');
       const old = await getDigest(env);
-      await putDigest(env, { enabled: !!body.enabled, to, freq: body.freq, soon, tz, lastSent: old.lastSent, overdue: body.overdue !== false, every: Math.min(14, Math.max(1, parseInt(body.every, 10) || 2)) });
+      await putDigest(env, { enabled: !!body.enabled, to, freq: body.freq, soon, tz, lastSent: old.lastSent, overdue: body.overdue !== false, every: Math.min(14, Math.max(1, parseInt(body.every, 10) || 2)), start: body.start !== false, startDays: Math.min(3, Math.max(0, isNaN(parseInt(body.startDays, 10)) ? 1 : parseInt(body.startDays, 10))), expiry: body.expiry !== false });
       return json({ ok: true });
     }
     case 'digestTest': { const r = await runDigest(env, true); return json(r.ok ? r : { ok: false, error: r.error }); }
@@ -429,5 +460,5 @@ export default {
   },
   async scheduled(event, env, ctx) {
     if (isDemo(env)) { ctx.waitUntil(seedDemo(env).catch(e => console.error('demo reset', e))); return; } // the demo never sends mail
-    ctx.waitUntil(runDigest(env, false).catch(e => console.error('digest', e)).then(() => runOverdue(env)).catch(e => console.error('overdue', e))); },
+    ctx.waitUntil(runDigest(env, false).catch(e => console.error('digest', e)).then(() => runOverdue(env)).catch(e => console.error('overdue', e)).then(() => runStart(env)).catch(e => console.error('start', e)).then(() => runExpiry(env)).catch(e => console.error('expiry', e))); },
 };

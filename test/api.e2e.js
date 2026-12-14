@@ -165,6 +165,14 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
   r = await admin('/api/op', { op: 'createBooking', args: [{ itemId: trl.id, qty: 2, start: today, end: today, borrower: 'Camp', driver: 'Sam' }], today }); assert(!r.ok && /Only 1 of Boat trailer/.test(r.error)); // unit 1's registration ran out in 2020
   r = await admin('/api/op', { op: 'createBooking', args: [{ itemId: trl.id, qty: 1, start: today, end: today, borrower: 'Camp', driver: 'Sam' }], today }); assert(r.ok && r.booking.driver === 'Sam'); ok('trailers: expired unit blocked, driver mandatory');
   assert(!(await viewer('/api/op', { op: 'saveTeam', args: [{ name: 'Cubs', members: ['Bob'] }], today })).ok); r = await admin('/api/op', { op: 'saveTeam', args: [{ name: 'Cubs', members: ['Bob'], maintenance: true }], today }); assert(r.ok && r.state.teams[0].maintenance); ok('teams: admin only');
+  { const it2 = (await admin('/api/op', { op: 'saveItem', args: [{ name: 'Undo tent', total: 3 }], today })).item;
+    const bk = (await admin('/api/op', { op: 'createBooking', args: [{ itemId: it2.id, qty: 1, start: today, end: today, borrower: 'U' }], today })).booking;
+    r = await admin('/api/op', { op: 'cancelBooking', args: [bk.id], today }); assert(r.ok && r.ids[0] === bk.id);
+    r = await admin('/api/op', { op: 'undoCancel', args: [r.ids], today }); assert(r.ok && r.state.bookings.find(b => b.id === bk.id).status === 'booked');
+    await admin('/api/op', { op: 'cancelBooking', args: [bk.id], today });
+    r = await admin('/api/op', { op: 'deleteItem', args: [it2.id], today }); assert(r.ok && r.removed.item.id === it2.id);
+    assert(!(await viewer('/api/op', { op: 'restoreItem', args: [r.removed], today })).ok);
+    r = await admin('/api/op', { op: 'restoreItem', args: [r.removed], today }); assert(r.ok && r.state.items.some(i => i.id === it2.id)); ok('undo: cancel and delete come back'); }
   assert(!(await viewer('/api/op', { op: 'setExpiryWarn', args: [60, 30], today })).ok && (await admin('/api/op', { op: 'setExpiryWarn', args: [60, 30], today })).ok); ok('expiry window: admin only');
 console.log(n + ' checks passed');
 })().catch(e => { console.error('FAIL', e); process.exit(1); });
