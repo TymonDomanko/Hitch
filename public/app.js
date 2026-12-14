@@ -41,7 +41,7 @@
     render(); notifyUrgent(); openFromHash();
   }
   const now = new Date();
-  let view = 'dashboard', cal = { y: now.getFullYear(), m: now.getMonth(), item: '', cat: '' }, bkTab = 'active', q = '', catf = '';
+  let menuOpen = false, view = 'dashboard', cal = { y: now.getFullYear(), m: now.getMonth(), item: '', cat: '' }, bkTab = 'active', q = '', catf = '';
 
   function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2500); }
   const item = id => S.items.find(i => i.id === id);
@@ -119,14 +119,16 @@
     if (S) L.migrateBundles(S);
     document.body.classList.toggle('viewer', !!me && me.role === 'viewer');
     $('#who').innerHTML = me ? `<span class="small">${esc(groupName)} · ${esc(me.name)} <span class="tag">${me.role}</span></span> <button class="signout" data-act="logout">Sign out</button>` : '';
-    if (!me) { $('#nav').innerHTML = ''; $('#view').innerHTML = authView(); return; }
+    if (!me) { menuOpen = false; $('#nav').classList.remove('open'); $('#menubtn').style.visibility = 'hidden'; $('#nav').innerHTML = ''; $('#view').innerHTML = authView(); return; }
     if (!S) { $('#nav').innerHTML = ''; $('#view').innerHTML = '<p class="muted">Loading…</p>'; return; }
     const al = alertsNow();
     if (!me.email) setTimeout(needEmail, 0);
     const urgent = me.role === 'admin' ? al.filter(a => a.level !== 'info').length : al.filter(a => a.bookingId && a.level !== 'info' && (S.bookings.find(b => b.id === a.bookingId) || {}).createdBy === me.name).length;
     const tabs = [['dashboard', me.role === 'admin' ? 'Dashboard' : 'Home'], ['calendar', 'Calendar'], ['bookings', me.role === 'admin' ? 'Bookings' : 'All bookings'], ['items', 'Items'], ['teams', 'Patrols & Events'], ['maint', 'Maintenance'], ['settings', 'Settings']].filter(([k]) => me.role === 'admin' || !(k === 'maint' || (k === 'teams' && me.role === 'viewer')));
     if (!tabs.some(([k]) => k === view)) view = 'dashboard';
-    $('#nav').innerHTML = tabs.map(([k, n]) => `<button data-act="nav" data-v="${k}" class="${view === k ? 'on' : ''}">${n}${k === 'dashboard' && urgent ? `<span class="badge">${urgent}</span>` : ''}</button>`).join('');
+    $('#nav').classList.toggle('open', menuOpen); $('#menubtn').style.visibility = '';
+    $('#menulabel').textContent = (tabs.find(([k]) => k === view) || ['', 'Menu'])[1].replace(/\d+$/, '');
+    $('#nav').innerHTML = tabs.map(([k, n]) => `<button data-act="nav" data-v="${k}" class="${view === k ? 'on' : ''}">${n}${k === 'dashboard' && urgent ? `<span class="badge">${urgent}</span>` : ''}</button>`).join('') + '<button class="navout" data-act="logout">Sign out</button>';
     $('#view').innerHTML = (demoMode ? `<div class="card" style="background:#eef6ff;border-color:#9cc3ee"><div class="row"><span class="sp small">🧪 <b>Demo</b>: example data that resets every night. Email, passwords and team changes are switched off.</span><button class="sm" data-act="tour">Take the tour</button></div></div>` : '') + ({ dashboard, calendar, bookings, items, teams, maint, settings }[view])(al);
     tourHl();
     if (!tour && S && !localStorage.getItem('tour-done') && (demoMode || (isAdmin() && !S.items.length))) setTimeout(startTour, 400);
@@ -1036,7 +1038,8 @@
 
   /* ---------- events ---------- */
   const A = {
-    nav: e => { view = e.v; closeDlg(); render(); window.scrollTo(0, 0); },
+    menu: () => { menuOpen = !menuOpen; $('#nav').classList.toggle('open', menuOpen); },
+    nav: e => { menuOpen = false; view = e.v; closeDlg(); render(); window.scrollTo(0, 0); },
     calprev: () => { if (--cal.m < 0) { cal.m = 11; cal.y--; } render(); },
     calnext: () => { if (++cal.m > 11) { cal.m = 0; cal.y++; } render(); },
     caltoday: () => { const n = new Date(); cal.y = n.getFullYear(); cal.m = n.getMonth(); render(); },
