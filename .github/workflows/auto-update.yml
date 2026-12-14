@@ -11,7 +11,7 @@ permissions:
 jobs:
   update:
     # never runs in the original project itself, and can be switched off with AUTO_UPDATE=false
-    if: github.repository != 'TymonDomanko/scout-inventory' && vars.AUTO_UPDATE != 'false'
+    if: github.repository != 'TymonDomanko/hitch' && vars.AUTO_UPDATE != 'false'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,5 +33,5 @@ jobs:
 
           Your site keeps running the version it has now, so nothing is broken. To update by hand:
           1. If this repository shows a 'Sync fork' button on its main page, press it and choose 'Update branch'.
-          2. Otherwise, on your computer: git remote add upstream https://github.com/TymonDomanko/scout-inventory.git, then git fetch upstream main, git merge upstream/main, fix any conflicts, and git push.
+          2. Otherwise, on your computer: git remote add upstream https://github.com/TymonDomanko/hitch.git, then git fetch upstream main, git merge upstream/main, fix any conflicts, and git push.
           Once your repository has the latest main, this issue can be closed (the daily check opens a new one only if it fails again)."" || true

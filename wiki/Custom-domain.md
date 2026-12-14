@@ -1,6 +1,6 @@
 # Using your own web address
 
-By default your site lives at an address like `https://scout-inventory.<your-name>.workers.dev`. You can put it on your own address instead, such as `inventory.yourgroup.org.au`. It's optional: the default address works fine and costs nothing.
+By default your site lives at an address like `https://hitch.<your-name>.workers.dev`. You can put it on your own address instead, such as `inventory.yourgroup.org.au`. It's optional: the default address works fine and costs nothing.
 
 **Decide this before you print QR labels.** Each QR code contains the site's web address. If you change address later, labels printed with the old one keep opening the old `workers.dev` address (it keeps working unless you switch it off), so they still work, but it's tidier to choose first.
 
@@ -18,7 +18,7 @@ By default your site lives at an address like `https://scout-inventory.<your-nam
 Only the nameservers move. You still renew the domain at your registrar.
 
 ## 2. Attach the domain to your site
-1. In Cloudflare go to **Workers & Pages**, open your site's Worker (`scout-inventory`), then **Settings → Domains & Routes → Add → Custom domain**.
+1. In Cloudflare go to **Workers & Pages**, open your site's Worker (`hitch`), then **Settings → Domains & Routes → Add → Custom domain**.
 2. Type the address you want, e.g. `inventory.yourgroup.org.au`. A subdomain like this is the best choice, because it leaves your main address free for a website.
 3. Confirm. Cloudflare creates the DNS record and the HTTPS certificate itself. After a minute or two the address opens your site.
 

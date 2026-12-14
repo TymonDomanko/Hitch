@@ -1,7 +1,7 @@
 # Setup
 
 ## How this group's copy is set up
-- The code lives in the private GitHub repo `TymonDomanko/scout-inventory` (default branch `main`).
+- The code lives in the private GitHub repo `TymonDomanko/hitch` (default branch `main`).
 - It is hosted on Cloudflare: a Worker (`src/worker.js`) serves the API and the static site in `public/`, and a D1 database (binding `DB`) holds all data.
 - GitHub Actions ("Test & deploy", `.github/workflows/deploy.yml`) runs the tests on every push and pull request. On every push to `main` it then runs `npm run deploy`, which publishes the Worker (`wrangler deploy`, creating the D1 database on the first run) and then applies any new database migrations (`wrangler d1 migrations apply DB --remote`).
 - The deploy step needs two GitHub repository secrets, `CLOUDFLARE_API_TOKEN` (template "Edit Cloudflare Workers", plus **D1: Edit**) and `CLOUDFLARE_ACCOUNT_ID`. If the token is missing the deploy step is skipped rather than failing.
@@ -12,12 +12,12 @@
 You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and Node.js 20+.
 
 ```bash
-git clone https://github.com/<you>/scout-inventory && cd scout-inventory
+git clone https://github.com/<you>/hitch && cd hitch
 npm install
 npx wrangler login
 npm run deploy      # publishes the site, creates your database on first run, applies the schema
 ```
-Wrangler prints the address, e.g. `https://scout-inventory.<subdomain>.workers.dev`.
+Wrangler prints the address, e.g. `https://hitch.<subdomain>.workers.dev`.
 
 ## First login
 **The first person to open the site creates the group and becomes admin**, so do this yourself straight after deploying. An email address is required. Then add people from **Settings → Team**:

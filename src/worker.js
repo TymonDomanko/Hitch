@@ -1,4 +1,4 @@
-// Scout Group Inventory – API. Static files are served by the Workers assets binding.
+// Hitch – API. Static files are served by the Workers assets binding.
 // All inventory changes go through the same logic.js the browser uses, run here under a lock-free
 // version check, so two leaders can't double-book or overwrite each other.
 import L from '../public/logic.js';
@@ -184,7 +184,7 @@ async function sendEmail(env, to, subject, text, html) {
   const p = emailProvider(env);
   if (p === 'gmail') return sendGmail(env, to, subject, text, html);
   if (!env.RESEND_API_KEY) return { ok: false, error: 'Email sending is not set up yet (no Google or Resend secrets).' };
-  const from = env.DIGEST_FROM || 'Scout Inventory <onboarding@resend.dev>';
+  const from = env.DIGEST_FROM || 'Hitch <onboarding@resend.dev>';
   let r; try { r = await fetch(env.RESEND_URL || 'https://api.resend.com/emails', { method: 'POST', headers: { authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ from, to, subject, text, html }) }); }
   catch (e) { return { ok: false, error: 'Could not reach the email service.' }; }
   if (r.ok) return { ok: true };

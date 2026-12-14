@@ -1,4 +1,4 @@
-name = "scout-inventory"
+name = "hitch"
 main = "src/worker.js"
 compatibility_date = "2025-01-01"
 
@@ -7,7 +7,7 @@ directory = "./public"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "scout-inventory"
+database_name = "hitch"
 migrations_dir = "migrations"
 
 # Daily email digest check (UTC). 20:00 UTC = 6am AEST / 7am AEDT.
@@ -16,12 +16,12 @@ crons = ["0 20 * * *"]
 
 # Public demo site: `npm run deploy:demo`. A separate worker and database, reset nightly, email off.
 [env.demo]
-name = "scout-inventory-demo"
+name = "hitch-demo"
 vars = { DEMO = "1" }
 
 [[env.demo.d1_databases]]
 binding = "DB"
-database_name = "scout-inventory-demo"
+database_name = "hitch-demo"
 migrations_dir = "migrations"
 
 [env.demo.triggers]

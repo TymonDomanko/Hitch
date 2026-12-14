@@ -42,14 +42,14 @@ Settings → **Email summary** (admins). A daily check runs around 6–7am Sydne
 Mail is sent through **Google (Gmail)** if its three secrets are set, otherwise through **Resend**, otherwise it isn't sent. The summary can go to a Google Group address (see the note about group posting below).
 
 ### Sending through Google Workspace (recommended if you use Google)
-Use a dedicated Workspace mailbox such as `inventory@yourgroup.org.au` as the sender. You need Workspace admin access once:
-1. Open [Google Cloud Console](https://console.cloud.google.com/), sign in with a Workspace account, and create a project (e.g. "Scout inventory").
+Use a dedicated Workspace mailbox such as `hitch@yourgroup.org.au` as the sender. You need Workspace admin access once:
+1. Open [Google Cloud Console](https://console.cloud.google.com/), sign in with a Workspace account, and create a project (e.g. "Hitch").
 2. **APIs & Services → Library** → enable the **Gmail API**.
 3. **APIs & Services → OAuth consent screen** → choose **Internal** (only possible with Workspace; it stops the refresh token expiring after 7 days) → fill in the app name and your email → on **Scopes** add `https://www.googleapis.com/auth/gmail.send`.
 4. **Credentials → Create credentials → OAuth client ID** → type **Web application** → under *Authorized redirect URIs* add `https://developers.google.com/oauthplayground` → create it and copy the **client ID** and **client secret**.
 5. Go to [OAuth 2.0 Playground](https://developers.google.com/oauthplayground), click the ⚙ settings icon, tick **Use your own OAuth credentials** and paste the client ID and secret. In the left list type the scope `https://www.googleapis.com/auth/gmail.send` into the box, click **Authorize APIs**, and sign in **as the sending mailbox** (`inventory@…`). Click **Exchange authorization code for tokens** and copy the **Refresh token**.
 6. In Cloudflare: your worker → **Settings → Variables and Secrets** → add three secrets: `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`.
-7. Optional: add a variable `DIGEST_FROM` like `Scout Inventory <inventory@yourgroup.org.au>`. It must be that mailbox or one of its aliases; leave it out to use the mailbox's own name.
+7. Optional: add a variable `DIGEST_FROM` like `Hitch <hitch@yourgroup.org.au>`. It must be that mailbox or one of its aliases; leave it out to use the mailbox's own name.
 8. In Settings → Email summary press **Send a test now**.
 
 **Sending to a Google Group:** type the group address (e.g. `leaders@yourgroup.org.au`) into "Send to". In the group's settings (Google Groups → Group settings → Who can post) allow the sender: either "Anyone in the organization" or add the sending mailbox as a member of the group. Otherwise the group may bounce or hold the message.
@@ -58,7 +58,7 @@ Use a dedicated Workspace mailbox such as `inventory@yourgroup.org.au` as the se
 [Resend](https://resend.com) has a free tier that is plenty:
 1. Create a Resend account and an **API key**.
 2. In Cloudflare: your worker → **Settings → Variables and Secrets** → add a secret `RESEND_API_KEY`.
-3. To email anyone other than your own Resend login you must verify a domain in Resend, then also add a variable `DIGEST_FROM`, e.g. `Scout Inventory <inventory@yourgroup.org.au>`. Without it, mail comes from Resend's test address and only reaches the account owner.
+3. To email anyone other than your own Resend login you must verify a domain in Resend, then also add a variable `DIGEST_FROM`, e.g. `Hitch <hitch@yourgroup.org.au>`. Without it, mail comes from Resend's test address and only reaches the account owner.
 
 The schedule is the `[triggers]` section of `wrangler.toml` (`0 20 * * *` = 20:00 UTC daily); each deploy keeps it in place. Email addresses live in the database, are visible to admins only, and are never sent to browsers of other roles.
 

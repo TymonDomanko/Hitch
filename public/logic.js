@@ -1,4 +1,4 @@
-/* Scout Group Inventory – pure logic (no DOM). Dates are 'YYYY-MM-DD' strings. */
+/* Hitch – pure logic (no DOM). Dates are 'YYYY-MM-DD' strings. */
 (function (root) {
   'use strict';
   const FAR = '9999-12-31';
@@ -192,7 +192,7 @@
     const al = alerts(state, today, soonDays), urgent = al.filter(a => a.level !== 'info'), soon = al.filter(a => a.level === 'info');
     const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const sec = (title, xs) => xs.length ? { title, xs } : null, parts = [sec('Needs action', urgent), sec('Coming up', soon)].filter(Boolean);
-    const name = groupName || 'Scout inventory';
+    const name = groupName || 'Hitch';
     const subject = urgent.length ? `${name}: ${urgent.length} thing${urgent.length === 1 ? '' : 's'} need${urgent.length === 1 ? 's' : ''} attention` : soon.length ? `${name}: ${soon.length} coming up` : `${name}: all clear`;
     const text = [`${name} – inventory summary for ${today}`, ''].concat(parts.length ? parts.flatMap(p => [p.title.toUpperCase()].concat(p.xs.map(a => `• ${a.title}\n  ${a.detail || ''}`.trimEnd()), [''])) : ['Nothing needs attention.', '']).join('\n');
     const html = `<div style="font-family:system-ui,Arial,sans-serif;max-width:560px;color:#1d2a22"><h2 style="margin:0 0 .2rem">${esc(name)}</h2><div style="color:#66736b;margin-bottom:1rem">Inventory summary for ${esc(today)}</div>` +
@@ -211,7 +211,7 @@
       return { id: b.id, by: b.createdBy || '', line: `${left}× ${it.name} – ${b.borrower}${b.purpose ? ' (' + b.purpose + ')' : ''}${b.driver ? ' – ' + DRIVER.toLowerCase() + ' ' + b.driver : ''} – due back ${b.end}, ${late} day${late === 1 ? '' : 's'} late` };
     }).filter(Boolean);
     if (!rows.length) return null;
-    const name = groupName || 'Scout inventory';
+    const name = groupName || 'Hitch';
     const mail = (rs, intro) => { const n = rs.length; intro = intro || 'These have not come back yet:';
       return { subject: `${name}: ${n} overdue return${n === 1 ? '' : 's'}`,
         text: [`${name} – ${intro}`, ''].concat(rs.map(r => '• ' + r.line), ['', 'Mark them returned in the app once they are back.']).join('\n'),

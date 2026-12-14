@@ -6,7 +6,7 @@ Your copy checks the original project **once a day** (around 3am UTC) and pulls 
 What it will and won't touch:
 - Your `wrangler.toml` (your database, cron schedule) and your workflow files are **never overwritten**.
 - Your data is never touched. It lives in your Cloudflare database, not in the code.
-- If you changed the code yourself and an update clashes with it, nothing is changed and an **issue** is opened in your repo ("Update from the original project needs attention"). The issue explains how to fix it: press **Sync fork** if your repo has that button (copies made with the Deploy button usually don't), otherwise merge the original `main` by hand with `git remote add upstream https://github.com/TymonDomanko/scout-inventory.git`, `git fetch upstream main`, `git merge upstream/main`, then push. Your site keeps running its current version meanwhile.
+- If you changed the code yourself and an update clashes with it, nothing is changed and an **issue** is opened in your repo ("Update from the original project needs attention"). The issue explains how to fix it: press **Sync fork** if your repo has that button (copies made with the Deploy button usually don't), otherwise merge the original `main` by hand with `git remote add upstream https://github.com/TymonDomanko/hitch.git`, `git fetch upstream main`, `git merge upstream/main`, then push. Your site keeps running its current version meanwhile.
 
 **Run it now:** repo → Actions → "Update from upstream" → Run workflow.
 
