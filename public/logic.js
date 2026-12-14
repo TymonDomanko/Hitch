@@ -1033,7 +1033,7 @@
     saveKit(s, { name: 'Weekend hike kit', lines: [{ itemId: ruck.id, qty: 4 }, { itemId: dome.id, qty: 2 }, { itemId: fak.id, qty: 1 }] }, t);
     saveKit(s, { name: 'Patrol cooking kit', lines: [{ itemId: stove.id, qty: 2 }, { itemId: gas.id, qty: 2 }] }, t);
     // past usage: on time, late, and a cancelled booking, so History, Reports and unit history have something in them
-    const past = (it, qty, st, en, who, why, retOn, units) => { const b = createBooking(s, { itemId: it.id, qty, start: a(st), end: a(en), borrower: who, purpose: why }, a(st - 14)).booking; if (units) units.forEach(n => scanCheckOut(s, b.id, n, null, a(st))); else checkOut(s, b.id, a(st)); returnBooking(s, b.id, { qty, units: units || undefined }, a(retOn === undefined ? en : retOn)); return b; };
+    const past = (it, qty, st, en, who, why, retOn, units) => { const b = createBooking(s, { itemId: it.id, qty, start: a(st), end: a(en), borrower: who, purpose: why }, a(st - 14)).booking; if (units) units.forEach(n => scanCheckOut(s, b.id, n, null, a(st))); else checkOut(s, b.id, a(st)); returnBooking(s, b.id, { qty, units: units || undefined, checks: ['pass', 'pass', 'pass', 'pass'] }, a(retOn === undefined ? en : retOn)); return b; };
     past(fak, 2, -50, -48, 'Scouts', 'Autumn camp');
     past(tent, 3, -45, -42, 'Cubs', 'Pack holiday', -39);          // returned late
     past(gaz, 1, -30, -29, 'Beavers', 'Sausage sizzle');
@@ -1058,6 +1058,28 @@
     const cb = createBooking(s, { itemId: canoe.id, qty: 2, start: a(-1), end: a(1), borrower: 'Venturers', purpose: 'River paddle', driver: 'Jo Marsh' }, a(-12)).booking; scanCheckOut(s, cb.id, 1, null, a(-1)); scanCheckOut(s, cb.id, 3, null, a(-1));
     createBooking(s, { itemId: canoe.id, qty: 3, start: a(14), end: a(16), borrower: 'Scouts', purpose: 'Canoe skills', driver: 'Pat Lee' }, a(-2));
     createBooking(s, { itemId: trl.id, qty: 1, start: a(14), end: a(16), borrower: 'Scouts', purpose: 'Canoe skills', driver: 'Pat Lee' }, a(-2));
+    /* ---- the rest of the features: dated checks on gear, checklists, partial returns, mass bookings, low stock, responsibility ---- */
+    const harness = add({ name: 'Climbing harness', code: 'HAR', total: 6, category: 'Adventure', location: 'Hall cupboard', tracked: true, requirements: 'Inspection due' });
+    worth(harness, a(-500), 95, 'Gear must pass its annual inspection before it goes out. Log sheets are in the blue folder.');
+    [[1, 'H-001', 300], [2, 'H-002', 18], [3, 'H-003', -9], [4, 'H-004', 220], [5, 'H-005', 150], [6, 'H-006', 340]].forEach(([n, reg, d]) => saveUnit(s, harness.id, n, { reg, note: '', dates: { 'Inspection due': a(d) } }, t));
+    reportUnitIssue(s, harness.id, 4, 'Frayed leg loop, taken out of use', a(-4));
+    past(harness, 2, -16, -15, 'Venturers', 'Climbing wall night', -15, [1, 5]);
+    // a tent returned with the compulsory checklist done, and one where a failed line sent a unit to maintenance
+    const tp = createBooking(s, { itemId: tent.id, qty: 2, start: a(-33), end: a(-31), borrower: 'Scouts', purpose: 'Winter camp' }, a(-40)).booking; checkOut(s, tp.id, a(-33));
+    returnBooking(s, tp.id, { qty: 2, checks: ['pass', 'fail', 'pass', 'pass'], damaged: [{ qty: 1, note: 'Fly torn near the guy loop' }] }, a(-31));
+    // a partial return: five out, two back so far
+    const pr = createBooking(s, { itemId: ruck.id, qty: 5, start: a(-3), end: a(1), borrower: 'Cubs', purpose: 'Pack hike' }, a(-9)).booking; checkOut(s, pr.id, a(-3)); returnBooking(s, pr.id, { qty: 2 }, a(-1));
+    // a gas bottle booking that went out and came back with a mix of states
+    const gb = createBooking(s, { itemId: gas.id, qty: 4, start: a(-14), end: a(-12), borrower: 'Eagles', purpose: 'Patrol cook-off' }, a(-20)).booking; checkOut(s, gb.id, { Full: 4 }, a(-14));
+    returnBooking(s, gb.id, { qty: 4, states: { Full: 1, 'Part used': 2, Empty: 1 } }, a(-12));
+    // one mass booking with a kit for a whole patrol, so a group of bookings is cancelled / edited together
+    createBookings(s, { lines: [{ itemId: ruck.id, qty: 4 }, { itemId: dome.id, qty: 2 }, { itemId: fak.id, qty: 1 }], start: a(28), end: a(30), borrower: 'Eagles', purpose: 'Patrol hike', assign: { type: 'patrol', patrolId: eagles.id } }, a(-1));
+    // a booking that brings its bundle: sleeping bags and their liners
+    createBookings(s, { lines: [{ itemId: sleep.id, qty: 6 }], start: a(8), end: a(10), borrower: 'Cubs', purpose: 'Sleepover' }, a(-1));
+    // stock below its minimum, so the low-stock warning shows
+    reportIssue(s, fak.id, 3, 'Out of date dressings, needs restocking', a(-2));
+    // somebody other than the booker is responsible for some bookings
+    s.bookings.filter(b => b.status === 'booked' && b.borrower === 'Cubs').forEach(b => { setResponsible(s, b.id, 'Demo Leader', t); });
     // a patrol with no gear booked, a second event, and bookings made by other leaders
     const hike = saveEvent(s, { name: 'District hike', start: a(35), end: a(36) }, t);
     saveEventPatrol(s, { eventId: hike.id, name: 'Wolves', members: 'Kim\nRae\nTom' }, t);

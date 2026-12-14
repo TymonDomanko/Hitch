@@ -29,8 +29,14 @@ const DEMO_USERS = { admin: 'Demo Admin', leader: 'Demo Leader', viewer: 'Demo V
 const DEMO_BLOCKED = 'Not available in the demo.';
 // Put the demo back to the sample data (dates are relative to today) and sign everyone out.
 async function seedDemo(env) {
-  const today = L.toISO(new Date()), out = JSON.stringify(L.demoState(today));
+  const today = L.toISO(new Date()), st = L.demoState(today), out = JSON.stringify(st);
   await env.DB.prepare('UPDATE state SET json=?, version=version+1 WHERE id=1').bind(out).run();
+  // the Archive tab: a few old bookings and activity entries from before the 2-year cut-off
+  const pick = n => (st.items.find(i => i.name === n) || {}).id, old = d => L.addDays(today, -d);
+  const arc = [['Patrol tent', 5, 1020, 'Scouts', 'Group camp'], ['Gazebo', 1, 990, 'Beavers', 'Fete stall'], ['Rucksack 60L', 6, 905, 'Explorers', 'Duke of Edinburgh qualifier'], ['Trangia stove', 4, 850, 'Cubs', 'Cooking badge'], ['Patrol tent', 4, 780, 'Venturers', 'Winter camp']];
+  await env.DB.prepare("DELETE FROM archive").run();
+  await env.DB.batch(arc.map(([n, qty, ago, who, why], k) => env.DB.prepare('INSERT INTO archive (kind,ref,day,data) VALUES (?,?,?,?)').bind('booking', 'demo' + k, old(ago - 2), JSON.stringify({ id: 'demo' + k, itemId: pick(n), qty, start: old(ago), end: old(ago - 2), borrower: who, purpose: why, status: k === 3 ? 'cancelled' : 'returned' })))
+    .concat(['Added Patrol tent (×8)', 'Added Trangia stove (×10)', 'Scouts took 5× Patrol tent', 'Scouts returned 5× Patrol tent'].map((msg, k) => env.DB.prepare('INSERT INTO archive (kind,ref,day,data) VALUES (?,?,?,?)').bind('log', null, old(1100 - k), JSON.stringify({ t: old(1100 - k), msg, who: 'Demo Admin' })))));
   await env.DB.prepare("INSERT OR REPLACE INTO meta (key,value) VALUES ('demo_seeded',?)").bind(today).run();
   await env.DB.prepare('DELETE FROM sessions').run();
 }
