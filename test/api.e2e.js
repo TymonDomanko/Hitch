@@ -186,5 +186,28 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
     assert(!(await viewer('/api/feeds', { action: 'delete', token: r.token })).feeds); assert((await get(r.token))[0] === 200); // someone else can't delete it
     await admin('/api/feeds', { action: 'delete', token: r.token }); assert((await get(r.token))[0] === 404); ok('iCal feed: private link, category filter, delete'); }
   assert(!(await viewer('/api/op', { op: 'setExpiryWarn', args: [60, 30], today })).ok && (await admin('/api/op', { op: 'setExpiryWarn', args: [60, 30], today })).ok); ok('expiry window: admin only');
+  { // backups + hardening
+    let r = await admin('/api/admin', { action: 'backupNow' }); assert(r.ok);
+    r = await admin('/api/admin', { action: 'backupList' }); assert(r.ok && r.backups.length >= 1 && r.backups[0].kind === 'manual');
+    const id = r.backups[0].id;
+    const g = await admin('/api/admin', { action: 'backupGet', id }); assert(g.ok && Array.isArray(g.state.items)); ok('admin can take, list and download a backup');
+    assert((await viewer('/api/admin', { action: 'backupList' })).status === 403); ok('only admins can see backups');
+    const n0 = g.state.items.length;
+    r = await admin('/api/op', { op: 'saveItem', args: [{ name: 'Temp thing', code: 'TT', total: 1 }], today }); assert(r.ok && r.state.items.length === n0 + 1);
+    r = await admin('/api/admin', { action: 'backupRestore', id }); assert(r.ok);
+    r = await admin('/api/state'); assert.strictEqual(r.state.items.length, n0);
+    r = await admin('/api/admin', { action: 'backupList' }); assert(r.backups.some(b => b.kind === 'restore')); ok('restore rolls back and keeps a pre-restore copy');
+    r = await admin('/api/op', { op: 'saveItem', args: [{ name: 'Big', code: 'BG', total: 1, notes: 'x'.repeat(120000) }], today }); assert(!r.ok); ok('oversized changes are refused');
+    { // archive instead of delete
+      const cur = (await admin('/api/state')).state;
+      const old = { id: 'oldb1', itemId: cur.items[0].id, qty: 1, borrower: 'Archived Annie', purpose: 'Long ago', start: '2019-01-01', end: '2019-01-03', status: 'returned' };
+      r = await admin('/api/op', { op: 'replaceState', args: [{ items: cur.items, bookings: cur.bookings.concat(old), log: cur.log }], today }); assert(r.ok);
+      r = await admin('/api/op', { op: 'saveItem', args: [{ name: 'Nudge', code: 'NG', total: 1 }], today });
+      assert(!r.state.bookings.some(b => b.id === 'oldb1'));
+      r = await viewer('/api/archive', { kind: 'booking', q: 'annie' }); assert(r.ok && r.rows.length === 1 && r.rows[0].data.borrower === 'Archived Annie'); ok('old bookings are archived, not deleted, and searchable');
+      r = await viewer('/api/archive', { kind: 'booking', q: 'nobody' }); assert(r.ok && r.rows.length === 0);
+    }
+    r = await admin('/api/op', { op: 'replaceState', args: [{ items: [1], bookings: [] }], today }); assert(!r.ok); ok('import rejects malformed items');
+  }
 console.log(n + ' checks passed');
 })().catch(e => { console.error('FAIL', e); process.exit(1); });

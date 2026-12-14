@@ -41,7 +41,7 @@
     render(); notifyUrgent(); openFromHash();
   }
   const now = new Date();
-  let feedData = null, repDays = 90, unitFilter = '', bq = '', menuOpen = false, view = 'dashboard', cal = { y: now.getFullYear(), m: now.getMonth(), item: '', cat: '' }, bkTab = 'active', q = '', catf = '';
+  let arcT = 0, feedData = null, arc = null, arcKind = 'booking', bkData = null, repDays = 90, unitFilter = '', bq = '', menuOpen = false, view = 'dashboard', cal = { y: now.getFullYear(), m: now.getMonth(), item: '', cat: '' }, bkTab = 'active', q = '', catf = '';
 
   const rehomeToast = () => { const t = $('#toast'); if (t.parentNode !== document.body) document.body.appendChild(t); };
   document.addEventListener('close', e => { if (e.target.tagName === 'DIALOG') rehomeToast(); }, true); // a toast raised as a dialog closes carries on showing
@@ -360,6 +360,17 @@
   }
   // "🔗 +Gas bottle ×2" – what booking this item also books
   const alsoTag = i => { const n = L.needsOf(S, i); return n.length ? ` <span class="tag blu" title="Booking ${esc(i.name)} automatically books these too">🔗 + ${n.map(x => (x.per > 1 ? x.per + '× ' : '') + esc(x.item.name)).join(', ')}</span>` : ''; };
+  async function loadArchive() { const r = await api('/api/archive', { kind: arcKind, q: bq }); arc = r.ok ? r : { rows: [], error: r.error }; if (view === 'bookings' && bkTab === 'archive') { const p = $('#arcbox'); if (p) p.innerHTML = archiveRows(); } }
+  function archiveRows() {
+    if (!arc) return '<div class="card muted">Loading…</div>';
+    if (!arc.rows.length) return `<div class="card muted">${arc.error ? esc(arc.error) : bq ? 'Nothing in the archive matches that.' : 'The archive is empty. Bookings and activity older than 2 years move here automatically.'}</div>`;
+    return arc.rows.map(r => arcKind === 'log' ? `<div class="card small"><b>${esc(r.day)}</b> · ${esc(r.data.msg || '')} <span class="muted">${esc(r.data.who || '')}</span></div>`
+      : `<div class="card small"><b>${esc((item(r.data.itemId) || {}).name || 'Removed item')}</b> ×${r.data.qty || 1} · ${esc(r.data.borrower || '')}${r.data.purpose ? ' · ' + esc(r.data.purpose) : ''}<div class="muted">${esc(r.data.start || '')} → ${esc(r.data.end || '')} · ${esc(r.data.status || '')}</div></div>`).join('') + (arc.rows.length >= 200 ? '<div class="small muted">Showing the newest 200. Search to narrow it down.</div>' : '');
+  }
+  function archiveView() {
+    if (!arc || arc.kind !== arcKind) { arc = null; loadArchive(); }
+    return `<div class="tabs" style="margin-top:.4rem">${[['booking', 'Old bookings'], ['log', 'Old activity']].map(([k, n]) => `<button data-act="arckind" data-v="${k}" class="${arcKind === k ? 'on' : ''}">${n}</button>`).join('')}</div><div id="arcbox">${archiveRows()}</div>`;
+  }
   function bookingCard(b) {
     const it = item(b.itemId) || { name: '(deleted)' };
     const left = b.qty - (b.returned || 0);
@@ -374,13 +385,13 @@
     const t = todayStr();
     const f = { active: b => b.status === 'out' || (b.status === 'booked' && b.end >= t),
       overdue: b => (b.status === 'out' && b.end < t) || (b.status === 'booked' && b.end < t),
-      past: b => b.status === 'returned' || b.status === 'cancelled' }[bkTab];
+      past: b => b.status === 'returned' || b.status === 'cancelled', archive: () => false }[bkTab];
     const qq = bq.toLowerCase(), hit = b => !qq || [b.borrower, b.purpose, b.driver, b.createdBy, (item(b.itemId) || {}).name].join(' ').toLowerCase().includes(qq);
     const xs = S.bookings.filter(f).filter(hit).sort((a, b) => bkTab === 'past' ? b.end.localeCompare(a.end) : a.start.localeCompare(b.start));
     return `<div class="row"><h2 class="sp">Bookings</h2>${can() ? `<details class="bulk"><summary class="btn">Bulk ▾</summary><div class="menu"><button data-act="massbook">+ Mass booking</button><button data-act="masscheckout">✔ Mass check-out</button><button data-act="massreturn">↩ Mass return</button></div></details><button data-act="newbooking" class="pri">+ New booking</button>` : ''}</div>
     <input id="bq" type="search" placeholder="Search by person, item, patrol or purpose…" value="${esc(bq)}" style="margin-bottom:.5rem">
-    <div class="tabs">${[['active', 'Out & upcoming'], ['overdue', 'Overdue'], ['past', 'History']].map(([k, n]) => `<button data-act="bktab" data-v="${k}" class="${bkTab === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-    ${xs.map(bookingCard).join('') || `<div class="card muted">${bq ? 'No bookings match that search.' : bkTab === 'overdue' ? '🎉 Nothing is overdue.' : bkTab === 'past' ? 'No history yet.' : 'No bookings yet. Tap <b>+ New booking</b> to reserve some gear.'}</div>`}`;
+    <div class="tabs">${[['active', 'Out & upcoming'], ['overdue', 'Overdue'], ['past', 'History'], ['archive', 'Archive']].map(([k, n]) => `<button data-act="bktab" data-v="${k}" class="${bkTab === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+    ${bkTab === 'archive' ? archiveView() : xs.map(bookingCard).join('') || `<div class="card muted">${bq ? 'No bookings match that search.' : bkTab === 'overdue' ? '🎉 Nothing is overdue.' : bkTab === 'past' ? 'No history yet.' : 'No bookings yet. Tap <b>+ New booking</b> to reserve some gear.'}</div>`}`;
   }
   /* who is the booking for: patrol / event / event patrol / someone else */
   let as = {};
@@ -1102,7 +1113,7 @@
     const cats = categories(), hasNone = S.items.some(i => !(i.category || '').trim());
     return `${h3}<div class="card" id="feedbox"><p class="small muted" style="margin-top:0">Show the group's bookings in Google Calendar, Apple Calendar or Outlook. Each booking becomes one event named like <b>Scout hike - Checked out</b>, with the items listed in the description. The link is private: anyone who has it can see the bookings, so don't share it.</p>
       ${(feedData.feeds || []).map(f => `<div class="card" style="margin:.4rem 0"><div class="row"><b class="sp">${esc(f.label || (f.cats.length ? 'Some categories' : 'Everything'))}</b><button class="sm" data-act="feedcopy" data-t="${f.token}">Copy link</button><button class="sm dng" data-act="feeddel" data-t="${f.token}">Delete</button></div>
-        <div class="small muted">${f.cats.length ? esc(f.cats.map(c => c === '__none__' ? 'No category' : c).join(', ')) : 'All categories'}</div><input readonly value="${esc(feedUrl(f.token))}" onclick="this.select()" style="margin-top:.3rem;font-size:.8rem"></div>`).join('') || '<div class="small muted">No links yet.</div>'}
+        <div class="small muted">${f.cats.length ? esc(f.cats.map(c => c === '__none__' ? 'No category' : c).join(', ')) : 'All categories'}</div><input readonly value="${esc(feedUrl(f.token))}" data-sel style="margin-top:.3rem;font-size:.8rem"></div>`).join('') || '<div class="small muted">No links yet.</div>'}
       <div class="card" style="margin:.6rem 0 0;background:#f7faf8"><b>New link</b>
         <label>Name (optional)</label><input id="fd-label" maxlength="40" placeholder="e.g. Camping gear, Boats">
         <label style="display:flex;gap:.5rem;align-items:center;color:inherit"><input type="radio" name="fd-all" value="all" ${pref ? '' : 'checked'}> All categories</label>
@@ -1150,11 +1161,20 @@
       <div><label style="margin-top:0">Warning this many days before</label><input type="number" id="ew-late" min="1" max="365" value="${L.expiryWarn(S).late}"></div></div>
       <div class="err" id="ew-err"></div><div class="row" style="margin-top:.6rem"><button class="pri" data-act="expirywarn">Save</button></div></div>` : ''}
     ${isAdmin() ? digestCard() : ''}
+    ${isAdmin() && !demoMode ? backupsCard() : ''}
     <h3>Data</h3><div class="card"><p class="small muted" style="margin-top:0">Shared by everyone in the group and saved on the server. Backups are a good habit.</p>
       <div class="row"><button data-act="export">⬇ Export backup (JSON)</button>${isAdmin() ? '<button data-act="import">⬆ Import backup</button>' : ''}<button data-act="csv">⬇ Items list (CSV)</button><button data-act="print">🖨 Print</button></div><input type="file" id="file" accept=".json" hidden></div>
     ${isAdmin() && demoMode ? '<div class="card"><div class="row"><span class="sp small muted">Put the demo back to the example data.</span><button class="dng" data-act="demoreset">Reset demo</button></div></div>' : ''}
     ${isAdmin() && !demoMode ? '<div class="card"><div class="row"><button data-act="demo">Load example data</button><span class="sp"></span><button class="dng" data-act="reset">Erase everything</button></div></div>' : ''}
     <h3>Activity log</h3><div class="card small">${S.log.slice(0, 60).map(l => `<div><span class="muted">${l.t}</span> ${esc(l.msg)}${l.who ? ` <span class="muted">– ${esc(l.who)}</span>` : ''}</div>`).join('') || '<span class="muted">Empty.</span>'}</div>`;
+  }
+  async function loadBackups() { const r = await api('/api/admin', { action: 'backupList' }); bkData = r.ok ? r.backups : []; if (view === 'settings') render(); }
+  function backupsCard() {
+    if (!bkData) { loadBackups(); return '<h3>Automatic backups</h3><div class="card muted small">Loading…</div>'; }
+    const kind = { auto: 'Nightly', manual: 'Manual', restore: 'Before a restore' };
+    return `<h3>Automatic backups</h3><div class="card"><p class="small muted" style="margin-top:0">A copy of all items, bookings and settings is saved every night (the last 30 are kept). People's accounts are not included. Returned bookings older than 2 years move to the Archive (Bookings page), so nothing is lost.</p>
+      ${bkData.map(b => `<div class="row" style="padding:.25rem 0;border-top:1px solid #eee"><span class="sp small"><b>${esc(b.taken)}</b> · ${kind[b.kind] || b.kind} · ${Math.max(1, Math.round(b.size / 1024))} KB</span><button class="sm" data-act="bkdl" data-id="${b.id}">Download</button><button class="sm dng" data-act="bkrestore" data-id="${b.id}">Restore</button></div>`).join('') || '<div class="small muted">No backups yet. The first one is taken tonight.</div>'}
+      <div class="row" style="margin-top:.6rem"><button data-act="bknow">Back up now</button></div></div>`;
   }
   async function loadAdmin() {
     const r = await api('/api/admin', { action: 'list' }), g = await api('/api/admin', { action: 'digestGet' });
@@ -1204,7 +1224,8 @@
     calnext: () => { if (++cal.m > 11) { cal.m = 0; cal.y++; } render(); },
     caltoday: () => { const n = new Date(); cal.y = n.getFullYear(); cal.m = n.getMonth(); render(); },
     day: e => dayDialog(e.d),
-    bktab: e => { bkTab = e.v; render(); },
+    bktab: e => { bkTab = e.v; if (e.v === 'archive') arc = null; render(); },
+    arckind: e => { arcKind = e.v; arc = null; render(); },
     newbooking: e => {
       const pre = { start: e.d, itemId: e.item };
       if (e.assign) { const [t, id] = e.assign.split(':'), ev = S.events.find(x => x.id === id); pre.assign = { type: t, eventId: id }; if (ev && ev.start) { pre.start = ev.start; pre.end = ev.end; } }
@@ -1296,6 +1317,9 @@
     feeddlg: () => feedDialog(),
     event: e => eventDialog(e.k),
     feedcopy: async e => { try { await navigator.clipboard.writeText(feedUrl(e.t)); toast('Link copied'); } catch (x) { toast('Select the link and copy it'); } },
+    bknow: async () => { const r = await api('/api/admin', { action: 'backupNow' }); toast(r.ok ? 'Backup saved' : r.error); loadBackups(); },
+    bkdl: async e => { const r = await api('/api/admin', { action: 'backupGet', id: e.id }); if (!r.ok) return toast(r.error); dl('hitch-backup-' + r.taken + '.json', JSON.stringify(r.state, null, 1), 'application/json'); },
+    bkrestore: async e => { if (!await ask('Replace everything with this backup? The current data is saved first so you can undo this.', 'Restore')) return; const r = await api('/api/admin', { action: 'backupRestore', id: e.id }); if (!r.ok) return toast(r.error); toast('Restored'); location.reload(); },
     feeddel: async e => { if (!await ask('Delete this calendar link? Calendars using it will stop updating.', 'Delete')) return; const r = await api('/api/feeds', { action: 'delete', token: e.t }); if (r.ok) loadFeeds(); else toast(r.error); },
     feednew: async () => { const some = document.querySelector('input[name=fd-all]:checked').value === 'some', cats = some ? [...document.querySelectorAll('.fdc:checked')].map(x => x.value) : [];
       if (some && !cats.length) { $('#fd-err').textContent = 'Tick at least one category, or choose All.'; return; }
@@ -1361,6 +1385,7 @@
   function dl(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); }
 
   document.addEventListener('click', e => {
+    if (e.target.matches('[data-sel]')) e.target.select();
     if (!e.target.closest('details.bulk')) document.querySelectorAll('details.bulk[open]').forEach(d => { d.open = false; }); else if (e.target.closest('.menu button')) document.querySelectorAll('details.bulk[open]').forEach(d => { d.open = false; });
     const el = e.target.closest('[data-act]'); if (!el) return;
     const inner = e.target.closest('button[data-act]'); const t = inner || el;
@@ -1368,6 +1393,7 @@
   });
   document.addEventListener('input', e => {
     if (e.target.id === 'repdays') { repDays = parseInt(e.target.value, 10); render(); }
+    if (e.target.id === 'bq' && bkTab === 'archive') { bq = e.target.value; clearTimeout(arcT); arcT = setTimeout(loadArchive, 300); return; }
     if (e.target.id === 'bq') { bq = e.target.value; const p = e.target.selectionStart; render(); const n = $('#bq'); n.focus(); n.setSelectionRange(p, p); }
     if (e.target.id === 'q') { q = e.target.value; const p = e.target.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(p, p); }
     if (e.target.id === 'soon') { prefs.soonDays = Math.max(1, parseInt(e.target.value, 10) || 7); savePrefs(); }

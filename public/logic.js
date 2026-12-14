@@ -304,7 +304,7 @@
   }
 
   /* ---------- operations (mutate state, return {ok, error}) ---------- */
-  const log = (s, msg, today) => { s.log.unshift({ t: today, msg, who: s.actor || '' }); if (s.log.length > 500) s.log.length = 500; };
+  const log = (s, msg, today) => { s.log.unshift({ t: today, msg, who: s.actor || '' }); if (s.log.length > 500) { (s.trimmed = s.trimmed || []).push(...s.log.splice(500)); } };
   const nameTaken = (s, name, exceptId) =>
     s.items.some(i => i.id !== exceptId && i.name.trim().toLowerCase() === name.trim().toLowerCase());
 
