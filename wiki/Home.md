@@ -1,0 +1,17 @@
+# Scout Inventory
+
+A shared inventory, booking and maintenance tracker for a scout group. It runs on Cloudflare's free tier (one Worker plus one D1 database), so there is no server to look after and the running cost is $0.
+
+## Pages
+- **[Setup](Setup)**: deploying the tool, first login, GitHub auto-deploy, running it locally.
+- **[Email setup](Email-setup)**: sending the email summary and overdue reminders through Google Workspace or Resend.
+- **[Usage guide](Usage-guide)**: day-to-day use for leaders, admins and viewers.
+- **[Trailers and boats](Trailers-and-boats)**: numbered units, registration and insurance dates, drivers and skippers.
+- **[Troubleshooting](Troubleshooting)**
+
+## Roles at a glance
+| Role | Can do |
+|---|---|
+| Admin | Everything, plus team, settings, email and backups |
+| Leader | Bookings, check-out and return, items, kits, maintenance |
+| Viewer | Read only (parents, young leaders) |
