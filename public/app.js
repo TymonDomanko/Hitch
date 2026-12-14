@@ -118,7 +118,7 @@
   function render() {
     if (S) L.migrateBundles(S);
     document.body.classList.toggle('viewer', !!me && me.role === 'viewer');
-    $('#who').innerHTML = me ? `<span class="small">${esc(groupName)} · ${esc(me.name)} <span class="tag">${me.role}</span></span>` : '';
+    $('#who').innerHTML = me ? `<span class="small">${esc(groupName)} · ${esc(me.name)} <span class="tag">${me.role}</span></span> <button class="signout" data-act="logout">Sign out</button>` : '';
     if (!me) { $('#nav').innerHTML = ''; $('#view').innerHTML = authView(); return; }
     if (!S) { $('#nav').innerHTML = ''; $('#view').innerHTML = '<p class="muted">Loading…</p>'; return; }
     const al = alertsNow();
@@ -1120,7 +1120,7 @@
     tourend: () => { tour = null; localStorage.setItem('tour-done', '1'); tourShow(); view = 'dashboard'; render(); },
     gshide: () => { localStorage.setItem('gs-hide', '1'); render(); },
     chgroup: () => dialog(`<h2>Group name</h2><form><label>Name shown in the app, emails and printouts</label><input name="group" value="${esc(groupName)}" maxlength="60" required><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save</button></div></form>`, async d => { const r = await api('/api/admin', { action: 'setGroup', group: d.group }); if (r.ok) { groupName = r.group; toast('Saved'); render(); } return r; }),
-    logout: async () => { await api('/api/logout', {}); me = null; S = null; admData = null; render(); },
+    logout: async () => { await api('/api/logout', {}); me = null; S = null; admData = null; digData = null; tour = null; tourShow(); view = 'dashboard'; authMode = ''; boot(); },
     handover: async e => {
       const b = S.bookings.find(x => x.id === e.id); if (!b) return; const r = await api('/api/people', {}); if (!r.ok) return toast(r.error);
       dialog(`<h2>Hand over responsibility</h2><p class="small muted" style="margin-top:0">${esc(b.borrower)} – the person responsible gets the overdue reminders and is expected to make sure everything comes back.</p><form><label>Who is responsible?</label><select name="who">${r.people.map(n => `<option ${n === b.createdBy ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Hand over</button></div></form>`,

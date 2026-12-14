@@ -70,3 +70,6 @@ table.sheet{width:100%;border-collapse:collapse;table-layout:auto}table.sheet th
 
 #tour{position:fixed;left:50%;transform:translateX(-50%);bottom:.8rem;width:min(520px,94vw);z-index:40;background:#fff;border:2px solid #f90;border-radius:10px;padding:.7rem .9rem;box-shadow:0 6px 30px #0006}
 .tour-hl{outline:3px solid #f90;outline-offset:2px;border-radius:6px}
+
+.signout{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:6px;padding:.15rem .55rem;font:inherit;font-size:.8rem;cursor:pointer;margin-left:.3rem}
+.signout:hover{background:rgba(255,255,255,.18)}
