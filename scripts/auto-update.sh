@@ -2,7 +2,7 @@
 # Pulls the latest released code (the upstream "main" branch) into this copy of the app and pushes it.
 # Exit codes: 0 updated or already up to date, 2 needs a person (conflict), 3 could not reach upstream, 4 could not push.
 set -u
-UP="${UPSTREAM_URL:-https://github.com/TymonDomanko/scout-inventory.git}"
+UP="${UPSTREAM_URL:-https://github.com/TymonDomanko/hitch.git}"
 BR="${UPSTREAM_BRANCH:-main}"
 git config user.name "${GIT_AUTHOR_NAME:-github-actions[bot]}"
 git config user.email "${GIT_AUTHOR_EMAIL:-41898282+github-actions[bot]@users.noreply.github.com}"

@@ -1,8 +1,8 @@
-# Scout Group Inventory
+# Hitch
 
-**A shared inventory, booking and maintenance tracker for scout groups.** Know what gear you own, who has it, when it's due back and what needs fixing, from any phone or computer, with a separate login for every leader.
+**Hitch: gear management for scout groups.** A shared inventory, booking and maintenance tracker. Know what gear you own, who has it, when it's due back and what needs fixing, from any phone or computer, with a separate login for every leader.
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/TymonDomanko/scout-inventory) [![Try the demo](https://raw.githubusercontent.com/TymonDomanko/scout-inventory/main/docs/try-demo.svg)](https://scout-inventory-demo.tdomanko.workers.dev)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/TymonDomanko/hitch) [![Try the demo](https://raw.githubusercontent.com/TymonDomanko/hitch/main/docs/try-demo.svg)](https://hitch-demo.tdomanko.workers.dev)
 
 - **Try the demo:** sign in as an admin, leader or viewer with no sign-up. It's a pretend group and resets every night.
 - **Deploy your own:** the Deploy to Cloudflare button copies the project into your own GitHub and Cloudflare accounts, creates your own database and publishes your own site. No terminal needed, and your data stays in your account.
@@ -24,16 +24,16 @@
 3. Invite your leaders from **Settings → Team** and add your gear. The dashboard has a short checklist and a guided tour.
 
 ## Documentation
-Everything else is on the **[wiki](https://github.com/TymonDomanko/scout-inventory/wiki)**:
-- [Getting started](https://github.com/TymonDomanko/scout-inventory/wiki/Getting-started): deploying and setting up a new group.
-- [Walkthrough](https://github.com/TymonDomanko/scout-inventory/wiki/Walkthrough): adding items, booking, checking out and returning.
-- [Usage guide](https://github.com/TymonDomanko/scout-inventory/wiki/Usage-guide) and [Feature reference](https://github.com/TymonDomanko/scout-inventory/wiki/Feature-reference): every feature.
-- [Email setup](https://github.com/TymonDomanko/scout-inventory/wiki/Email-setup): the daily summary and reminders through Google Workspace or Resend.
-- [Custom domain](https://github.com/TymonDomanko/scout-inventory/wiki/Custom-domain): use your own web address.
-- [Trailers and boats](https://github.com/TymonDomanko/scout-inventory/wiki/Trailers-and-boats), [Updates](https://github.com/TymonDomanko/scout-inventory/wiki/Updates) and [Troubleshooting](https://github.com/TymonDomanko/scout-inventory/wiki/Troubleshooting).
+Everything else is on the **[wiki](https://github.com/TymonDomanko/hitch/wiki)**:
+- [Getting started](https://github.com/TymonDomanko/hitch/wiki/Getting-started): deploying and setting up a new group.
+- [Walkthrough](https://github.com/TymonDomanko/hitch/wiki/Walkthrough): adding items, booking, checking out and returning.
+- [Usage guide](https://github.com/TymonDomanko/hitch/wiki/Usage-guide) and [Feature reference](https://github.com/TymonDomanko/hitch/wiki/Feature-reference): every feature.
+- [Email setup](https://github.com/TymonDomanko/hitch/wiki/Email-setup): the daily summary and reminders through Google Workspace or Resend.
+- [Custom domain](https://github.com/TymonDomanko/hitch/wiki/Custom-domain): use your own web address.
+- [Trailers and boats](https://github.com/TymonDomanko/hitch/wiki/Trailers-and-boats), [Updates](https://github.com/TymonDomanko/hitch/wiki/Updates) and [Troubleshooting](https://github.com/TymonDomanko/hitch/wiki/Troubleshooting).
 
 ## Staying up to date
-A group's copy updates itself every night from the released version, and keeps its own settings and data. See the [Updates](https://github.com/TymonDomanko/scout-inventory/wiki/Updates) page for how it works and how to turn it off.
+A group's copy updates itself every night from the released version, and keeps its own settings and data. See the [Updates](https://github.com/TymonDomanko/hitch/wiki/Updates) page for how it works and how to turn it off.
 
 ## For developers
 - `public/` is the site (plain JavaScript, no build step), `src/worker.js` is the API, and `public/logic.js` holds the shared logic. The inventory is stored as one JSON document in Cloudflare D1.

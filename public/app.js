@@ -103,7 +103,7 @@
     if (join) return `<div class="card auth"><img src="logo-white.png" alt="Scouts Australia" class="auth-logo"><h2>Join ${esc(groupName)}</h2><form data-form="join"><input type="hidden" name="code" value="${esc(code)}">
       <label>Your name</label><input name="name" autocomplete="username" required><label>Your email address</label><input type="email" name="email" autocomplete="email" placeholder="you@example.com" required><div class="small muted">Used for overdue-return reminders and nothing else.</div><label>Choose a password (8+ characters)</label><input type="password" name="password" autocomplete="new-password" minlength="8" required>
       <div class="err"></div><button class="pri">Join</button> <a href="#" data-act="authmode" data-v="">I already have an account</a></form></div>`;
-    return `<div class="card auth"><img src="logo-white.png" alt="Scouts Australia" class="auth-logo"><h2>${esc(groupName || 'Scout Inventory')}</h2><form data-form="login"><label>Name</label><input name="name" autocomplete="username" required>
+    return `<div class="card auth"><img src="logo-white.png" alt="Scouts Australia" class="auth-logo"><h2>${esc(groupName || 'Hitch')}</h2><form data-form="login"><label>Name</label><input name="name" autocomplete="username" required>
       <label>Password</label><input type="password" name="password" autocomplete="current-password" required><div class="err"></div><button class="pri">Sign in</button></form>
       <p class="small muted">New leader? Ask an admin for an invite link.</p></div>`;
   }
@@ -1148,7 +1148,7 @@
     revoke: async e => { await api('/api/admin', { action: 'revokeInvite', id: e.id }); loadAdmin(); },
     rmuser: async e => { if (!confirm('Remove this user? They will be signed out.')) return; const r = await api('/api/admin', { action: 'remove', id: e.id }); if (!r.ok) toast(r.error); loadAdmin(); },
     resetpw: e => dialog('<h2>Reset password</h2><form><label>New temporary password (8+ characters)</label><input name="password" minlength="8" required><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Reset</button></div></form>', async d => { const r = await api('/api/admin', { action: 'resetPassword', id: e.id, password: d.password }); if (r.ok) toast('Password reset – tell them the new one'); return r; }),
-    export: () => dl('scout-inventory-' + todayStr() + '.json', JSON.stringify(S, null, 1), 'application/json'),
+    export: () => dl('hitch-' + todayStr() + '.json', JSON.stringify(S, null, 1), 'application/json'),
     import: () => $('#file').click(),
     csv: () => dl('items-' + todayStr() + '.csv', ['Name,Code,Category,Location,Owned,In store,Out,Needs repair,Purchase date,Value each,Total value'].concat(S.items.map(i => { const s = L.stock(i, S.bookings, todayStr()); return [i.name, i.code, i.category, i.location, i.total, s.inStore, s.out, s.oos, i.purchased || '', typeof i.value === 'number' ? i.value.toFixed(2) : '', typeof i.value === 'number' ? L.itemWorth(i).toFixed(2) : ''].map(v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"').join(','); })).join('\n'), 'text/csv'),
     print: () => window.print(),
