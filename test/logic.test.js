@@ -685,4 +685,15 @@ t('an expired rego takes that unit out of "in store" today', () => {
   const st = L.stock(a, s.bookings, T); assert.strictEqual(st.expired, 1); assert.strictEqual(st.inStore, 2);
   assert.strictEqual(L.stock(a, s.bookings, '2026-11-20').expired, 0);
 });
+t('boats can be unregistered (canoes, sailing boats); motorboats and trailers still need rego', () => {
+  const s = L.newState(), T = '2026-12-01';
+  const c = L.saveItem(s, { name: 'Canoe', total: 2, kind: 'boat', noRego: true }, T).item, m = L.saveItem(s, { name: 'Motorboat', total: 1, kind: 'boat' }, T).item, tr = L.saveItem(s, { name: 'Trailer', total: 1, kind: 'trailer', noRego: true }, T).item;
+  assert.deepStrictEqual(c.requirements, []); assert(c.noRego && c.tracked && c.needsDriver);
+  assert.deepStrictEqual(m.requirements, ['Rego expiry']); assert(!m.noRego); assert.deepStrictEqual(tr.requirements, ['Rego expiry']);
+  assert(!L.renewRegos(s, [{ itemId: c.id, n: 1, date: '2027-01-01' }], T).ok);
+  assert(!L.createBooking(s, { itemId: c.id, qty: 1, start: '2026-12-05', end: '2026-12-06', borrower: 'X' }, T).ok); // still needs a skipper
+  assert(L.createBooking(s, { itemId: c.id, qty: 1, start: '2026-12-05', end: '2026-12-06', borrower: 'X', driver: 'Jo' }, T).ok);
+  L.saveItem(s, { id: c.id, name: 'Canoe', total: 2, kind: 'boat' }, T); assert(c.noRego); // editing without saying keeps it unregistered
+  L.saveItem(s, { id: c.id, name: 'Canoe', total: 2, kind: 'boat', noRego: false }, T); assert(!c.noRego && c.requirements.length === 1);
+});
 console.log(n + ' tests passed');

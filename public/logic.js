@@ -373,8 +373,10 @@
     if (!it) { it = { id: uid(), issues: [], tasks: [], history: [] }; s.items.push(it); log(s, `Added ${name} (×${total})`, today); }
     const kind = data.kind === 'trailer' || data.kind === 'boat' ? data.kind : ''; // trailers and boats are always numbered, always need a driver, and carry a Rego expiry
     const tr = !!kind || data.tracked === true || data.tracked === 'on';
-    if (kind) { data.tracked = true; data.needsDriver = true; data.requirements = REGO; }
-    Object.assign(it, { kind, name, code: (data.code || '').trim(), category: (data.category || '').trim(),
+    // canoes and sailing boats don't need registering, motorboats and trailers do (only boats can be marked unregistered)
+    const noRego = kind === 'boat' && (data.noRego === undefined ? !!it.noRego : data.noRego === true || data.noRego === 'on' || data.noRego === 'true');
+    if (kind) { data.tracked = true; data.needsDriver = true; data.requirements = noRego ? [] : REGO; }
+    Object.assign(it, { kind, noRego, name, code: (data.code || '').trim(), category: (data.category || '').trim(),
       location: (data.location || '').trim(), total, minLevel: parseInt(data.minLevel, 10) || 0,
       checklist: (data.checklist || '').trim(), checklistRequired: required, tracked: tr, returnStates: parseStates(data.returnStates), notes: (data.notes || '').trim(),
       purchased: bought, value: val === null ? null : Math.round(val * 100) / 100,
@@ -1045,9 +1047,12 @@
     // trailers and boats: usage history on a trailer, a second trailer in use now, boats with their own Rego / skipper
     const tUse = (st, en, who, why, drv, n) => { const b = createBooking(s, { itemId: trl.id, qty: 1, start: a(st), end: a(en), borrower: who, purpose: why, driver: drv }, a(st - 10)).booking; scanCheckOut(s, b.id, n, null, a(st)); returnBooking(s, b.id, { qty: 1, units: [n] }, a(en)); };
     tUse(-60, -58, 'Scouts', 'Regatta', 'Sam Wood', 1); tUse(-33, -31, 'Venturers', 'Lake day', 'Priya Nair', 1); tUse(-21, -20, 'Explorers', 'Sailing training', 'Pat Lee', 2); tUse(-9, -8, 'Scouts', 'Boat shed move', 'Sam Wood', 1);
-    const canoe = add({ name: 'Canoe', code: 'CAN', total: 5, category: 'Boating', location: 'Boat shed', kind: 'boat' });
+    const canoe = add({ name: 'Canoe', code: 'CAN', total: 5, category: 'Boating', location: 'Boat shed', kind: 'boat', noRego: true }); // canoes and sailing boats don't need registering
     worth(canoe, a(-600), 650);
-    [[1, 'CAN-01', 400], [2, 'CAN-02', 25], [3, 'CAN-03', 200], [4, 'CAN-04', -2], [5, 'CAN-05', 150]].forEach(([n, reg, d]) => saveUnit(s, canoe.id, n, { reg, serial: 'HIN-' + (7000 + n), note: '', dates: { 'Rego expiry': a(d) } }, t));
+    [1, 2, 3, 4, 5].forEach(n => saveUnit(s, canoe.id, n, { reg: 'CAN-0' + n, serial: 'HIN-' + (7000 + n), note: n === 4 ? 'Cracked seat, still paddles fine' : '' }, t));
+    const mb = add({ name: 'Rescue motorboat', code: 'MTR', total: 2, category: 'Boating', location: 'Boat shed', kind: 'boat' }); // motorboats do
+    worth(mb, a(-800), 4200);
+    [[1, 'QB 4471', 200], [2, 'QB 4472', -2]].forEach(([n, reg, d]) => saveUnit(s, mb.id, n, { reg, serial: 'HIN-MB' + n, note: '', dates: { 'Rego expiry': a(d) } }, t));
     const cb = createBooking(s, { itemId: canoe.id, qty: 2, start: a(-1), end: a(1), borrower: 'Venturers', purpose: 'River paddle', driver: 'Jo Marsh' }, a(-12)).booking; scanCheckOut(s, cb.id, 1, null, a(-1)); scanCheckOut(s, cb.id, 3, null, a(-1));
     createBooking(s, { itemId: canoe.id, qty: 3, start: a(14), end: a(16), borrower: 'Scouts', purpose: 'Canoe skills', driver: 'Pat Lee' }, a(-2));
     createBooking(s, { itemId: trl.id, qty: 1, start: a(14), end: a(16), borrower: 'Scouts', purpose: 'Canoe skills', driver: 'Pat Lee' }, a(-2));
