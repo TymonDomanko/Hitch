@@ -868,6 +868,7 @@
     saveUnit(s, trl.id, 2, { reg: 'TRL-102', serial: '6T9BT2019K1000102', note: '', dates: { 'Rego expiry': a(12) } }, t);
     saveUnit(s, trl.id, 3, { reg: 'TRL-103', serial: '6T9BT2019K1000103', note: '', dates: { 'Rego expiry': a(-5) } }, t); // expired: can't be booked
     createBooking(s, { itemId: trl.id, qty: 1, start: a(6), end: a(8), borrower: 'Explorers', purpose: 'Sailing day', driver: 'Pat Lee' }, a(-30));
+    s.bookings.filter(b => b.status === 'booked').slice(0, 3).forEach(b => { b.createdBy = 'Demo Leader'; }); // so the demo leader's Home has something to show
     return s;
   }
 
