@@ -268,6 +268,36 @@
       idle: rows.filter(r => !r.bookings).map(r => r.name) };
   }
 
+
+  /* ---------- iCal feed: one all-day event per booking name + dates + status, items listed in the description ---------- */
+  const STATUS_LABEL = { booked: 'Booked', out: 'Checked out', returned: 'Returned' };
+  function icalFeed(state, o) {
+    o = o || {}; const today = o.today, cats = Array.isArray(o.cats) && o.cats.length && !o.cats.includes('*') ? o.cats : null, from = addDays(today, -60);
+    const catOf = it => (it.category || '').trim() || '__none__', ymd = d => d.replace(/-/g, '');
+    const esc = t => String(t == null ? '' : t).replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+    const fold = line => { const enc = new TextEncoder(); let out = '', cur = '', n = 0; for (const ch of line) { const b = enc.encode(ch).length; if (n + b > 74) { out += cur + '\r\n '; cur = ''; n = 0; } cur += ch; n += b; } return out + cur; };
+    const groups = {};
+    for (const b of state.bookings) {
+      if (!STATUS_LABEL[b.status] || (b.status === 'returned' && b.end < from)) continue;
+      const it = state.items.find(i => i.id === b.itemId); if (!it || (cats && !cats.includes(catOf(it)))) continue;
+      const k = [b.borrower, b.start, b.end, b.status].join('|'); (groups[k] = groups[k] || { b, rows: [] }).rows.push({ b, it });
+    }
+    const stamp = o.stamp || (ymd(today) + 'T000000Z'), name = o.groupName || 'Hitch';
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Hitch//Gear bookings//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+      'X-WR-CALNAME:' + esc(o.label ? `${name} – ${o.label}` : name + ' – gear'), 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
+    for (const [k, g] of Object.entries(groups).sort((a, b) => a[1].b.start.localeCompare(b[1].b.start))) {
+      const b = g.b, label = STATUS_LABEL[b.status], uid = 'hb' + [...k].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7).toString(36) + '-' + ymd(b.start) + '@hitch';
+      const items = g.rows.map(({ b: x, it }) => `• ${x.qty}× ${it.name}${(x.units || []).length ? ' (' + (x.units || []).map(n => '#' + n).join(', ') + ')' : ''}${x.status === 'out' && x.returned ? ` – ${x.returned} back already` : ''}${it.location ? ' – ' + it.location : ''}`);
+      const who = [...new Set(g.rows.map(r => r.b.createdBy).filter(Boolean))], drv = g.rows.find(r => r.b.driver), purpose = g.rows.find(r => r.b.purpose);
+      const desc = [`${b.borrower} - ${label}`, '', 'Items:'].concat(items, [''], purpose ? ['Purpose: ' + purpose.b.purpose] : [], who.length ? ['Responsible: ' + who.join(', ')] : [], drv ? [DRIVER + ': ' + drv.b.driver] : [],
+        [`Dates: ${b.start} to ${b.end}`], b.status === 'out' && b.end < today ? ['⚠ Overdue'] : [], b.status === 'booked' && b.end < today ? ['⚠ Not collected'] : []).join('\n');
+      lines.push('BEGIN:VEVENT', 'UID:' + uid, 'DTSTAMP:' + stamp, 'DTSTART;VALUE=DATE:' + ymd(b.start), 'DTEND;VALUE=DATE:' + ymd(addDays(b.end, 1)),
+        'SUMMARY:' + esc(`${b.borrower} - ${label}`), 'DESCRIPTION:' + esc(desc), 'STATUS:CONFIRMED', 'TRANSP:TRANSPARENT', 'END:VEVENT');
+    }
+    lines.push('END:VCALENDAR');
+    return lines.map(fold).join('\r\n') + '\r\n';
+  }
+
   /* ---------- operations (mutate state, return {ok, error}) ---------- */
   const log = (s, msg, today) => { s.log.unshift({ t: today, msg, who: s.actor || '' }); if (s.log.length > 500) s.log.length = 500; };
   const nameTaken = (s, name, exceptId) =>
@@ -966,7 +996,7 @@
     return s;
   }
 
-  const api = { startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, expiredReqs, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, parseStates, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, companions, maxBookable, checklistLines, FAR, toISO, parse, addDays, diffDays, uid, newState, oos, holding, peak, available, stock,
+  const api = { icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, expiredReqs, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, parseStates, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, companions, maxBookable, checklistLines, FAR, toISO, parse, addDays, diffDays, uid, newState, oos, holding, peak, available, stock,
     overdueReminder, taskDue, maintenanceList, alerts, saveItem, deleteItem, createBooking, createBookings, cancelBooking, editBooking, checkOut, checkOutMany, returnMany,
     returnBooking, reportIssue, resolveIssue, addTask, deleteTask, completeTask,
     savePatrol, deletePatrol, saveEvent, deleteEvent, saveEventPatrol, deleteEventPatrol, moveEventReturn, labelFor, membersFor, parseMembers };
