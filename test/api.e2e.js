@@ -207,6 +207,9 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
       r = await viewer('/api/archive', { kind: 'booking', q: 'annie' }); assert(r.ok && r.rows.length === 1 && r.rows[0].data.borrower === 'Archived Annie'); ok('old bookings are archived, not deleted, and searchable');
       r = await viewer('/api/archive', { kind: 'booking', q: 'nobody' }); assert(r.ok && r.rows.length === 0);
     }
+    r = await admin('/api/op', { op: 'saveItem', args: [{ name: 'Rego trailer', code: 'RT', total: 1, kind: 'trailer' }], today }); const rt = r.state.items.find(i => i.name === 'Rego trailer');
+    r = await viewer('/api/op', { op: 'renewRegos', args: [[{ itemId: rt.id, n: 1, date: '2030-01-01' }]], today }); assert.strictEqual(r.status, 403);
+    r = await admin('/api/op', { op: 'renewRegos', args: [[{ itemId: rt.id, n: 1, date: '2030-01-01' }]], today }); assert(r.ok && r.state.items.find(i => i.id === rt.id).units[1].dates['Rego expiry'] === '2030-01-01'); ok('renew regos: leaders and admins only');
     r = await admin('/api/op', { op: 'replaceState', args: [{ items: [1], bookings: [] }], today }); assert(!r.ok); ok('import rejects malformed items');
   }
 console.log(n + ' checks passed');

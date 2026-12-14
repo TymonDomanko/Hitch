@@ -666,4 +666,23 @@ t('trailers and boats: dated requirements block expired units; driver / skipper 
   const bb2 = L.createBooking(s, { itemId: tr2.id, qty: 1, start: '2026-12-05', end: '2026-12-06', borrower: 'Owls' }, '2026-11-20');
   assert(bb2.ok); const r2 = L.scanCheckOut(s, bb2.booking.id, 2, null, '2026-12-05'); assert(!r2.ok && /Registration expired on 2026-12-01/.test(r2.error));
 });
+t('renewRegos updates many units at once, logs it, and unblocks an expired trailer', () => {
+  const s = L.newState(), T = '2026-12-01';
+  const a = L.saveItem(s, { name: 'Trailer A', total: 2, kind: 'trailer' }, T).item, b = L.saveItem(s, { name: 'Boat B', total: 1, kind: 'boat' }, T).item;
+  L.saveUnit(s, a.id, 1, { reg: 'A1', dates: { 'Rego expiry': '2026-11-20' } }, T); L.saveUnit(s, a.id, 2, { reg: 'A2', dates: { 'Rego expiry': '2027-03-01' } }, T);
+  assert(!L.renewRegos(s, [{ itemId: a.id, n: 1, date: 'nope' }], T).ok);
+  assert(!L.renewRegos(s, [{ itemId: a.id, n: 9, date: '2027-12-01' }], T).ok);
+  const r = L.renewRegos(s, [{ itemId: a.id, n: 1, date: '2027-11-20' }, { itemId: b.id, n: 1, date: '2027-06-01' }, { itemId: a.id, n: 2, date: '2027-03-01' }], T);
+  assert(r.ok && r.changed === 2);
+  assert.strictEqual(a.units[1].dates['Rego expiry'], '2027-11-20'); assert.strictEqual(a.units[1].reg, 'A1'); assert(/Rego expiry 2026-11-20 → 2027-11-20/.test(a.units[1].log[0].text));
+  assert.strictEqual(b.units[1].dates['Rego expiry'], '2027-06-01');
+  assert(!L.renewRegos(s, [{ itemId: a.id, n: 1, date: '2027-11-20' }], T).ok);
+  assert(!L.alerts(s, T).some(x => x.type === 'expiry' && x.itemId === a.id && x.unit === 1));
+});
+t('an expired rego takes that unit out of "in store" today', () => {
+  const s = L.newState(), T = '2026-12-01', a = L.saveItem(s, { name: 'Trailer', total: 3, kind: 'trailer' }, T).item;
+  L.saveUnit(s, a.id, 1, { dates: { 'Rego expiry': '2027-05-01' } }, T); L.saveUnit(s, a.id, 3, { dates: { 'Rego expiry': '2026-11-25' } }, T);
+  const st = L.stock(a, s.bookings, T); assert.strictEqual(st.expired, 1); assert.strictEqual(st.inStore, 2);
+  assert.strictEqual(L.stock(a, s.bookings, '2026-11-20').expired, 0);
+});
 console.log(n + ' tests passed');

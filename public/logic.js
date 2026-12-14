@@ -61,10 +61,10 @@
   function stock(item, bookings, today) {
     const out = bookings.filter(b => b.itemId === item.id && b.status === 'out')
       .reduce((a, b) => a + (b.qty - (b.returned || 0)), 0);
-    const bad = oos(item);
+    const bad = oos(item), exp = datesBlocked(item, today); // units whose rego / insurance has already run out can't go out
     const soon = bookings.filter(b => b.itemId === item.id && b.status === 'booked' && b.end >= today)
       .reduce((a, b) => a + b.qty, 0);
-    return { total: item.total, out, oos: bad, inStore: Math.max(0, item.total - out - bad), reserved: soon };
+    return { total: item.total, out, oos: bad, expired: exp, inStore: Math.max(0, item.total - out - bad - exp), reserved: soon };
   }
 
   /* ---------- maintenance ---------- */
@@ -148,7 +148,7 @@
           for (const r of it.requirements) {
             const date = (u.dates || {})[r]; if (!date) continue;
             const d = diffDays(today, date); if (d > w.early) continue;
-            res.push({ level: d <= 7 ? 'danger' : d <= w.late ? 'warn' : 'info', type: 'expiry', itemId: it.id,
+            res.push({ level: d <= 7 ? 'danger' : d <= w.late ? 'warn' : 'info', type: 'expiry', itemId: it.id, unit: n,
               title: `${unitName(it, n)}: ${r} ${d < 0 ? 'expired ' + (-d) + ' day' + (d === -1 ? '' : 's') + ' ago' : d === 0 ? 'expires today' : 'expires in ' + d + ' day' + (d === 1 ? '' : 's')}`,
               detail: `${date}${u.reg ? ' · ' + u.reg : ''}${d < 0 ? ' – this unit can\'t be booked until it is renewed' : ''}` });
           }
@@ -853,6 +853,24 @@
   // A unit's dated requirements that run out before `by` (e.g. registration 2027-03-01).
   const expiredReqs = (it, n, by) => { const dt = ((it.units || {})[n] || {}).dates || {}; return (it.requirements || []).filter(r => dt[r] && dt[r] < by).map(r => ({ name: r, date: dt[r] })); };
   // Details and dates for one numbered unit: registration/ID, serial, notes, and a date for each of the item's dated requirements.
+  // Renew registrations in one go: entries = [{ itemId, n, date }] for numbered units that have a Rego expiry.
+  function renewRegos(s, entries, today) {
+    if (!Array.isArray(entries) || !entries.length) return { ok: false, error: 'Nothing to update.' };
+    let changed = 0; const plan = [];
+    for (const e of entries) {
+      const it = s.items.find(i => i.id === e.itemId), n = parseInt(e.n, 10), v = String(e.date || '').trim();
+      if (!unitOk(it, n) || !(it.requirements || []).includes(REGO)) return { ok: false, error: 'That unit does not have a Rego expiry.' };
+      if (!/^\d{4}-\d\d-\d\d$/.test(v)) return { ok: false, error: `${unitName(it, n)}: enter a date.` };
+      plan.push([it, n, v]);
+    }
+    for (const [it, n, v] of plan) {
+      it.units = it.units || {}; const u = it.units[n] = Object.assign({ reg: '', serial: '', note: '' }, it.units[n]); u.dates = Object.assign({}, u.dates);
+      const old = u.dates[REGO] || ''; if (old === v) continue;
+      u.dates[REGO] = v; u.log = [{ date: today, by: s.actor || '', text: `${REGO} ${old || 'not set'} → ${v}` }].concat(u.log || []).slice(0, 40); changed++;
+    }
+    if (!changed) return { ok: false, error: 'No dates were changed.' };
+    log(s, `Renewed rego for ${changed} unit${changed === 1 ? '' : 's'}`, today); return { ok: true, changed };
+  }
   function saveUnit(s, itemId, n, d, today) {
     const it = s.items.find(i => i.id === itemId); n = parseInt(n, 10);
     if (!unitOk(it, n)) return { ok: false, error: 'That item is not tracked one by one, or that number does not exist.' };
@@ -1044,7 +1062,7 @@
     return s;
   }
 
-  const api = { bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, expiredReqs, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, parseStates, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, companions, maxBookable, checklistLines, FAR, toISO, parse, addDays, diffDays, uid, newState, oos, holding, peak, available, stock,
+  const api = { renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, expiredReqs, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, parseStates, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, companions, maxBookable, checklistLines, FAR, toISO, parse, addDays, diffDays, uid, newState, oos, holding, peak, available, stock,
     overdueReminder, taskDue, maintenanceList, alerts, saveItem, deleteItem, createBooking, createBookings, cancelBooking, editBooking, checkOut, checkOutMany, returnMany,
     returnBooking, reportIssue, resolveIssue, addTask, deleteTask, completeTask,
     savePatrol, deletePatrol, saveEvent, deleteEvent, saveEventPatrol, deleteEventPatrol, moveEventReturn, labelFor, membersFor, parseMembers };
