@@ -815,8 +815,9 @@
   }
   /* items */
   /* one list of every trailer / boat unit with its rego, so renewals can be entered in one go */
+  const isReg = i => !!i.kind && (i.requirements || []).includes('Rego expiry');
   function regoRows() {
-    const rows = []; S.items.filter(i => i.kind).forEach(i => { for (let n = 1; n <= i.total; n++) { const u = (i.units || {})[n] || {}; rows.push({ i, n, reg: u.reg || '', date: (u.dates || {})['Rego expiry'] || '' }); } });
+    const rows = []; S.items.filter(isReg).forEach(i => { for (let n = 1; n <= i.total; n++) { const u = (i.units || {})[n] || {}; rows.push({ i, n, reg: u.reg || '', date: (u.dates || {})['Rego expiry'] || '' }); } });
     return rows.sort((a, b) => (a.date || '0').localeCompare(b.date || '0') || a.i.name.localeCompare(b.i.name) || a.n - b.n);
   }
   function regoDialog() {
@@ -832,7 +833,7 @@
   function items() {
     const t = todayStr(), qq = q.toLowerCase();
     const xs = S.items.filter(i => (!catf || (catf === '__none__' ? !i.category : i.category === catf)) && (!qq || (i.name + ' ' + i.code + ' ' + i.category + ' ' + i.location).toLowerCase().includes(qq))).sort((a, b) => a.name.localeCompare(b.name));
-    return `<div class="row"><h2 class="sp">Items</h2>${can() && S.items.some(i => i.kind) ? '<button data-act="regos">🚗 Update regos</button>' : ''}<button data-act="sheet">🖨 Print sheet</button><button data-act="allqr">🏷 QR labels</button><button class="pri" data-act="additem">+ Add item</button></div>
+    return `<div class="row"><h2 class="sp">Items</h2>${can() && S.items.some(isReg) ? '<button data-act="regos">🚗 Update regos</button>' : ''}<button data-act="sheet">🖨 Print sheet</button><button data-act="allqr">🏷 QR labels</button><button class="pri" data-act="additem">+ Add item</button></div>
     ${kitsCard()}
     ${(() => { const v = L.totalValue(S); return v.total || S.items.some(i => typeof i.value === 'number') ? `<div class="small muted" style="margin:.2rem 0 .5rem">💲 Equipment value: <b>${money(v.total)}</b>${v.missing ? ` · ${v.missing} item${v.missing === 1 ? ' has' : 's have'} no value entered` : ''}</div>` : ''; })()}
     <div class="row" style="margin-bottom:.5rem"><input id="q" class="sp" placeholder="Search name, code, category, location…" value="${esc(q)}">${categories().length ? `<select id="catf" style="width:auto;max-width:11rem"><option value="">All categories</option>${categories().map(c => `<option ${catf === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="__none__" ${catf === '__none__' ? 'selected' : ''}>(none)</option></select>` : ''}</div>
@@ -859,9 +860,10 @@
       <label>Name (this is how it's tracked)</label><input name="name" value="${esc(i.name)}" required>
       <div class="two"><div><label>Code (optional)</label><input name="code" value="${esc(i.code)}" placeholder="e.g. TNT-01"></div>
       <div><label>Quantity owned</label><input type="number" name="total" min="1" value="${i.total || 1}"></div></div>
-      <label id="trackedrow" style="display:${i.kind ? 'none' : 'flex'};gap:.5rem;align-items:center;color:inherit;font-size:.95rem"><input type="checkbox" name="tracked" ${i.tracked ? 'checked' : ''}> <b>Track each one individually</b> <span class="muted small">(numbered #1, #2… each with its own QR code – e.g. bell tents)</span></label>
+      <label id="trackedrow" style="display:${isReg(i) ? 'none' : 'flex'};gap:.5rem;align-items:center;color:inherit;font-size:.95rem"><input type="checkbox" name="tracked" ${i.tracked ? 'checked' : ''}> <b>Track each one individually</b> <span class="muted small">(numbered #1, #2… each with its own QR code – e.g. bell tents)</span></label>
       <label>Type</label><select name="kind"><option value="" ${i.kind ? '' : 'selected'}>Gear (tents, stoves, etc.)</option><option value="trailer" ${i.kind === 'trailer' ? 'selected' : ''}>Trailer</option><option value="boat" ${i.kind === 'boat' ? 'selected' : ''}>Boat</option></select>
-      <div class="small muted" id="kindhint" style="display:${i.kind ? '' : 'none'}">Trailers and boats are tracked one by one. Each has a Rego number, VIN and Rego expiry; one with expired rego can't be booked, and every booking needs a named driver / skipper.</div>
+      <label id="regorow" style="display:${i.kind === 'boat' ? 'flex' : 'none'};gap:.5rem;align-items:center;color:inherit;font-size:.95rem"><input type="checkbox" name="rego" ${i.noRego ? '' : 'checked'}> <b>Needs registration (rego)</b> <span class="muted small">– motorboats yes. Canoes and sailing boats: no rego, no skipper needed, treated like normal gear.</span></label>
+      <div class="small muted" id="kindhint" style="display:${isReg(i) ? '' : 'none'}">Trailers and boats are tracked one by one. Registered ones (trailers, motorboats) have a Rego number, VIN and Rego expiry, and one with expired rego can't be booked. Every booking needs a named driver / skipper.</div>
       <div id="vehunits"></div>
       <div class="two"><div><label>Purchase date (optional)</label><input type="date" name="purchased" value="${esc(i.purchased || '')}"></div>
       <div><label>Value of each one, $ (optional)</label><input name="value" inputmode="decimal" value="${i.value == null ? '' : i.value}" placeholder="e.g. 120.00"></div></div>
@@ -883,29 +885,30 @@
       </details>
       <div class="err"></div><div class="row">${id ? '<button type="button" class="dng" id="delitem">Delete</button>' : ''}<span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save</button></div></form>`,
       async (d, f) => {
-        d.id = id;
+        d.id = id; d.noRego = d.kind === 'boat' && d.rego !== 'on';
         d.needs = [...f.querySelectorAll('.needrow')].filter(r => r.querySelector('.n-item').value).map(r => ({ itemId: r.querySelector('.n-item').value, per: r.querySelector('.n-per').value, both: r.querySelector('.n-both').checked }));
         const r = await call('saveItem', d); if (!r.ok) return r;
-        if (d.kind) { const n = Math.max(1, Math.min(40, parseInt(d.total, 10) || 1)), old = r.item.units || {};
+        if (d.kind && !r.item.noRego) { const n = Math.max(1, Math.min(40, parseInt(d.total, 10) || 1)), old = r.item.units || {};
           for (let m = 1; m <= n; m++) { if (d['u' + m + '_reg'] === undefined) continue; const u = old[m] || {};
             const x = await call('saveUnit', r.item.id, m, { reg: d['u' + m + '_reg'], serial: d['u' + m + '_vin'], note: u.note || '', dates: { 'Rego expiry': d['u' + m + '_exp'] || '' } }); if (!x.ok) return x; } }
         toast('Saved'); return r;
       });
     const addNeed = () => { const h = document.createElement('div'); h.innerHTML = needRow(id, null); $('#needs').appendChild(h.firstElementChild); };
     $('#addneed').onclick = addNeed;
-    { const ks = $('#dlg select[name=kind]'), tk = $('#dlg input[name=tracked]'), tot = $('#dlg input[name=total]'), box = $('#vehunits');
+    { const ks = $('#dlg select[name=kind]'), rg = $('#dlg input[name=rego]'), tk = $('#dlg input[name=tracked]'), tot = $('#dlg input[name=total]'), box = $('#vehunits');
       const val = (n, k) => { const el = box.querySelector(`[name="u${n}_${k}"]`); return el ? el.value : undefined; };
       const renderVeh = () => {
-        if (!ks.value) { box.innerHTML = ''; return; }
+        const reged = ks.value === 'trailer' || (ks.value === 'boat' && rg.checked);
+        if (!reged) { box.innerHTML = ''; return; }
         const n = Math.max(1, Math.min(40, parseInt(tot.value, 10) || 1)), un = (i.units || {});
         box.innerHTML = '<h3 style="margin:.8rem 0 .3rem">Each ' + (ks.value === 'boat' ? 'boat' : 'trailer') + '</h3>' + Array.from({ length: n }, (_, k) => k + 1).map(m => { const u = un[m] || {}, g = (key, dflt) => { const v = val(m, key); return v === undefined ? dflt : v; };
-          return `<div class="card" style="margin:.3rem 0"><b>#${m}</b><div class="two"><div><label style="margin-top:.2rem">Rego number</label><input name="u${m}_reg" value="${esc(g('reg', u.reg || ''))}" maxlength="40" placeholder="e.g. 1AB 2CD"></div>
-            <div><label style="margin-top:.2rem">VIN</label><input name="u${m}_vin" value="${esc(g('vin', u.serial || ''))}" maxlength="40"></div></div>
-            <label style="margin-top:.4rem">Rego expiry</label><input type="date" name="u${m}_exp" value="${esc(g('exp', (u.dates || {})['Rego expiry'] || ''))}"></div>`; }).join('');
+          return `<div class="card" style="margin:.3rem 0"><b>#${m}</b><div class="two"><div><label style="margin-top:.2rem">${reged ? 'Rego number' : 'Name / ID'}</label><input name="u${m}_reg" value="${esc(g('reg', u.reg || ''))}" maxlength="40" placeholder="${reged ? 'e.g. 1AB 2CD' : 'e.g. hull number'}"></div>
+            <div><label style="margin-top:.2rem">${reged ? 'VIN' : 'HIN / serial'}</label><input name="u${m}_vin" value="${esc(g('vin', u.serial || ''))}" maxlength="40"></div></div>
+            ${reged ? `<label style="margin-top:.4rem">Rego expiry</label><input type="date" name="u${m}_exp" value="${esc(g('exp', (u.dates || {})['Rego expiry'] || ''))}">` : ''}</div>`; }).join('');
       };
-      renderVeh(); tot.addEventListener('input', renderVeh);
+      renderVeh(); tot.addEventListener('input', renderVeh); rg.addEventListener('change', renderVeh);
       ks.addEventListener('change', renderVeh);
-      ks.onchange = () => { const v = !!ks.value; $('#kindhint').style.display = v ? '' : 'none'; $('#trackedrow').style.display = v ? 'none' : 'flex'; if (v) tk.checked = true; }; }
+      ks.onchange = () => { const v = ks.value === 'trailer' || (ks.value === 'boat' && rg.checked); $('#regorow').style.display = ks.value === 'boat' ? 'flex' : 'none'; $('#kindhint').style.display = v ? '' : 'none'; $('#trackedrow').style.display = v ? 'none' : 'flex'; if (v) tk.checked = true; }; rg.addEventListener('change', ks.onchange); }
     $('#needs').addEventListener('click', e => { if (e.target.matches('.n-del')) e.target.closest('.needrow').remove(); });
     const del = $('#delitem');
     if (del) del.onclick = async () => { if (!await ask('Delete this item and its booking history?')) return; const r = await call('deleteItem', id); if (r.ok) { closeDlg(); toast('Item deleted', () => call('restoreItem', r.removed)); } else $('#dlg .err').textContent = r.error; };
@@ -932,6 +935,7 @@
   /* ---------- individually tracked units + QR codes ---------- */
   // Registration / ID shown next to a unit's number, and a tag when a dated requirement has run out or is close.
   const unitSub = (i, n) => { const u = (i.units || {})[n] || {};
+    if (i.kind && !isReg(i)) { const bits = [u.reg ? 'ID ' + esc(u.reg) : '', u.serial ? 'HIN ' + esc(u.serial) : ''].filter(Boolean); return bits.length ? `<div class="small muted" style="font-weight:400">${bits.join(' · ')}</div>` : ''; }
     if (i.kind) { const ex = (u.dates || {})['Rego expiry'], bits = [u.reg ? 'Rego ' + esc(u.reg) : '', u.serial ? 'VIN ' + esc(u.serial) : '', ex ? 'expires ' + fd(ex) : 'no expiry set'].filter(Boolean); return `<div class="small muted" style="font-weight:400">${bits.join(' · ')}</div>`; }
     return u && u.reg ? ` <span class="muted small">${esc(u.reg)}</span>` : ''; };
   function expTag(i, n) {
@@ -941,7 +945,7 @@
     return `<span class="tag ${bad.d <= 7 ? 'red' : 'amb'}">${bad.d < 0 ? '⛔ ' + esc(bad.r) + ' expired' : '⚠ ' + esc(bad.r) + ' in ' + bad.d + 'd'}</span>`;
   }
   function unitDetailsForm(itemId, n) {
-    const it = item(itemId), u = (it.units || {})[n] || {}, dt = u.dates || {}, veh = !!it.kind;
+    const it = item(itemId), u = (it.units || {})[n] || {}, dt = u.dates || {}, veh = isReg(it);
     dialog(`<h2>${esc(L.unitName(it, n))} – details</h2><form><div class="two"><div><label style="margin-top:0">${veh ? 'Rego number' : 'Registration / ID'}</label><input name="reg" value="${esc(u.reg || '')}" maxlength="40" ${veh ? 'placeholder="e.g. 1AB 2CD"' : 'placeholder="e.g. plate or hull number"'}></div>
       <div><label style="margin-top:0">${veh ? 'VIN' : 'Serial'}</label><input name="serial" value="${esc(u.serial || '')}" maxlength="40"></div></div>
       ${(it.requirements || []).map((r, k) => `<label>${esc(r)}${/expiry/i.test(r) ? '' : ' runs out on'}</label><input type="date" name="d_${k}" value="${esc(dt[r] || '')}">`).join('')}

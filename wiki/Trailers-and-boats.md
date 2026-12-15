@@ -14,3 +14,11 @@ Set each trailer or boat up as a **numbered item** so every unit has its own pag
 - Existing bookings are left alone, but show as over-booked if too few usable units remain.
 
 There is no qualification or tow-vehicle check, and no approval step.
+
+## Boats that don't need rego
+
+Canoes and sailing boats don't need to be registered, motorboats do. When you add or edit a **Boat**, tick or untick **Needs registration (rego)**. An unregistered boat is treated like any normal item: no skipper is needed on bookings, no Rego expiry, no rego warnings, and it isn't in **Update regos**. You can still tick "Track each one individually" if you want numbered canoes. Trailers always need rego.
+
+## Updating regos in one go
+
+**Items → 🚗 Update regos** (or the **Update rego** button on a dashboard warning) lists every registered trailer and boat, soonest expiry first. Type a new date or tap **+1 year**, then Save. A unit with an expired rego doesn't count as in store and can't be checked out until it is renewed.
