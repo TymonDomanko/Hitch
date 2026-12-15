@@ -696,4 +696,13 @@ t('boats can be unregistered (canoes, sailing boats); motorboats and trailers st
   L.saveItem(s, { id: c.id, name: 'Canoe', total: 2, kind: 'boat' }, T); assert(c.noRego && !c.needsDriver); // editing without saying keeps it unregistered
   L.saveItem(s, { id: c.id, name: 'Canoe', total: 2, kind: 'boat', noRego: false }, T); assert(!c.noRego && c.requirements.length === 1 && c.needsDriver && c.tracked);
 });
+t('the demo data shows the main features', () => {
+  const T = '2026-12-14', s = L.demoState(T), al = L.alerts(s, T).map(a => a.type), nm = x => s.items.find(i => i.name === x);
+  ['overdue', 'missed', 'shortfall', 'expiry', 'issue', 'taskOverdue', 'low', 'returnSoon', 'bookedSoon', 'stateAction'].forEach(k => assert(al.includes(k), 'alert ' + k));
+  assert(nm('Canoe').noRego && !nm('Canoe').needsDriver && nm('Rescue motorboat').requirements.length === 1 && nm('Boat trailer').needsDriver);
+  assert(nm('Climbing harness').requirements[0] === 'Inspection due' && nm('Dome tent').tracked && nm('Gas bottle').returnStates.length === 3);
+  assert(s.kits.length >= 2 && s.teams.length >= 2 && s.patrols.length >= 2 && s.events.length >= 2);
+  assert(s.bookings.some(b => b.status === 'cancelled') && s.bookings.some(b => b.status === 'returned' && b.returnedAt > b.end) && s.bookings.some(b => b.status === 'out' && b.returned > 0));
+  assert(s.log.some(l => /is now responsible/.test(l.msg)) && s.bookings.some(b => b.checkLog && b.checkLog.some(c => c.results.some(r => r.result === 'fail'))));
+});
 console.log(n + ' tests passed');
