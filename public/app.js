@@ -144,7 +144,7 @@
   function render() {
     if (S) L.migrateBundles(S);
     document.body.classList.toggle('viewer', !!me && me.role === 'viewer');
-    $('#who').innerHTML = me ? `<span class="small">${esc(groupName)} · ${esc(me.name)} <span class="tag">${me.role}</span></span> <button class="signout" data-act="logout" aria-label="Sign out">Sign out</button>` : '';
+    $('#who').innerHTML = me ? `<span class="av" aria-hidden="true">${esc((me.name || '?').trim().charAt(0).toUpperCase())}</span><span class="wt"><b>${esc(me.name)}</b><span>${esc(groupName)} · ${me.role}</span></span><button class="signout" data-act="logout" aria-label="Sign out">Sign out</button>` : '';
     if (!me) { $('#quickadd').style.display = 'none'; menuOpen = false; $('#nav').classList.remove('open'); $('#menubtn').style.visibility = 'hidden'; $('#nav').innerHTML = ''; $('#view').innerHTML = authView(); return; }
     if (!S) { $('#nav').innerHTML = ''; $('#view').innerHTML = '<p class="muted">Loading…</p>'; return; }
     const al = alertsNow();
