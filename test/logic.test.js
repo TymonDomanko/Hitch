@@ -705,4 +705,19 @@ t('the demo data shows the main features', () => {
   assert(s.bookings.some(b => b.status === 'cancelled') && s.bookings.some(b => b.status === 'returned' && b.returnedAt > b.end) && s.bookings.some(b => b.status === 'out' && b.returned > 0));
   assert(s.log.some(l => /is now responsible/.test(l.msg)) && s.bookings.some(b => b.checkLog && b.checkLog.some(c => c.results.some(r => r.result === 'fail'))));
 });
+t('importing items: new, merge, cleaned up, all or nothing', () => {
+  const { s, tents } = mk();
+  const r = L.importItems(s, [{ name: 'Gazebo', total: 2, category: 'Shelter', location: 'Shed', value: '50', purchased: '2024-01-02', notes: 'n' }, { name: 'patrol TENT', total: 3, mode: 'merge', category: 'Tents' }], T);
+  assert(r.ok && r.added === 1 && r.merged === 1);
+  const g = s.items.find(i => i.name === 'Gazebo'); assert(g.total === 2 && g.category === 'Shelter' && g.value === 50 && g.purchased === '2024-01-02');
+  assert(s.items.find(i => i.id === tents.id).total === 8);
+  assert(s.items.find(i => i.id === tents.id).category === 'Tents');
+  const s2 = L.newState(); L.saveItem(s2, { name: 'Rope', total: 1 }, T); const snap = JSON.stringify(s2);
+  assert(!L.importItems(s2, [{ name: 'Ok', total: 1 }, { name: 'Bad', total: 0 }], T).ok && JSON.stringify(s2) === snap);
+  assert(!L.importItems(s2, [{ name: 'Ok', total: 1 }, { name: 'Rope', total: 1 }], T).ok && JSON.stringify(s2) === snap);
+  assert(!L.importItems(s2, [{ name: 'Nope', total: 1, mode: 'merge' }], T).ok && !L.importItems(s2, [], T).ok);
+  assert(!L.importItems(s2, Array.from({ length: 201 }, (_, i) => ({ name: 'x' + i, total: 1 })), T).ok);
+  const tr = L.saveItem(s2, { name: 'Trailer', total: 1, kind: 'trailer' }, T); assert(tr.ok);
+  assert(!L.importItems(s2, [{ name: 'Trailer', total: 1, mode: 'merge' }], T).ok);
+});
 console.log(n + ' tests passed');

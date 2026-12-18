@@ -857,6 +857,32 @@
   // A unit's dated requirements that run out before `by` (e.g. registration 2027-03-01).
   const expiredReqs = (it, n, by) => { const dt = ((it.units || {})[n] || {}).dates || {}; return (it.requirements || []).filter(r => dt[r] && dt[r] < by).map(r => ({ name: r, date: dt[r] })); };
   // Details and dates for one numbered unit: registration/ID, serial, notes, and a date for each of the item's dated requirements.
+  // Bulk import from a spreadsheet: rows = [{ name, total, category, location, code, purchased, value, notes, mode: 'new' | 'merge' }]. All or nothing.
+  function importItems(s, rows, today) {
+    if (!Array.isArray(rows) || !rows.length) return { ok: false, error: 'Nothing to import.' };
+    if (rows.length > 200) return { ok: false, error: 'Import at most 200 items at a time.' };
+    const trial = clone(s); let added = 0, merged = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i] || {}, name = String(r.name || '').trim(), total = parseInt(r.total, 10);
+      if (!name || !(total >= 1)) return { ok: false, error: `Row ${i + 1}: needs a name and a quantity of at least 1.` };
+      const ex = trial.items.find(x => x.name.toLowerCase() === name.toLowerCase());
+      if (r.mode === 'merge') {
+        if (!ex) return { ok: false, error: `${name}: no existing item to add to.` };
+        const bump = ex.kind && !ex.noRego ? 0 : total; if (!bump) return { ok: false, error: `${name}: a trailer or registered boat is one item each.` };
+        ex.total += bump; if (!ex.category && r.category) ex.category = String(r.category).trim(); if (!ex.location && r.location) ex.location = String(r.location).trim();
+        if ((ex.value == null) && r.value !== '' && r.value != null && !isNaN(Number(r.value))) ex.value = Number(r.value);
+        if (!ex.purchased && /^\d{4}-\d\d-\d\d$/.test(r.purchased || '')) ex.purchased = r.purchased;
+        merged++;
+      } else {
+        const res = saveItem(trial, { name, total, category: r.category, location: r.location, code: r.code, purchased: r.purchased || '', value: r.value == null ? '' : r.value, notes: String(r.notes || '').slice(0, 1000) }, today);
+        if (!res.ok) return { ok: false, error: `${name}: ${res.error}` };
+        added++;
+      }
+    }
+    log(trial, `Imported ${added} new item${added === 1 ? '' : 's'}` + (merged ? ` and added to ${merged} existing` : ''), today);
+    Object.keys(s).forEach(k => delete s[k]); Object.assign(s, trial);
+    return { ok: true, added, merged };
+  }
   // Renew registrations in one go: entries = [{ itemId, n, date }] for numbered units that have a Rego expiry.
   function renewRegos(s, entries, today) {
     if (!Array.isArray(entries) || !entries.length) return { ok: false, error: 'Nothing to update.' };
@@ -1091,7 +1117,7 @@
     return s;
   }
 
-  const api = { renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, expiredReqs, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, parseStates, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, companions, maxBookable, checklistLines, FAR, toISO, parse, addDays, diffDays, uid, newState, oos, holding, peak, available, stock,
+  const api = { importItems, renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, expiredReqs, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, parseStates, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, companions, maxBookable, checklistLines, FAR, toISO, parse, addDays, diffDays, uid, newState, oos, holding, peak, available, stock,
     overdueReminder, taskDue, maintenanceList, alerts, saveItem, deleteItem, createBooking, createBookings, cancelBooking, editBooking, checkOut, checkOutMany, returnMany,
     returnBooking, reportIssue, resolveIssue, addTask, deleteTask, completeTask,
     savePatrol, deletePatrol, saveEvent, deleteEvent, saveEventPatrol, deleteEventPatrol, moveEventReturn, labelFor, membersFor, parseMembers };
