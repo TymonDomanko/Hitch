@@ -2,7 +2,7 @@
 
 **Hitch: gear management for scout groups.** A shared inventory, booking and maintenance tracker. Know what gear you own, who has it, when it's due back and what needs fixing, from any phone or computer, with a separate login for every leader.
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/TymonDomanko/hitch) [![Try the demo](https://raw.githubusercontent.com/TymonDomanko/hitch/main/docs/try-demo.svg)](https://hitch-demo.tdomanko.workers.dev)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/TymonDomanko/Hitch) [![Try the demo](https://raw.githubusercontent.com/TymonDomanko/hitch/main/docs/try-demo.svg)](https://hitch-demo.tdomanko.workers.dev)
 
 - **Try the demo:** sign in as an admin, leader or viewer with no sign-up. It's a pretend group and resets every night.
 - **Deploy your own:** the Deploy to Cloudflare button copies the project into your own GitHub and Cloudflare accounts, creates your own database and publishes your own site. No terminal needed, and your data stays in your account.
