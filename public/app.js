@@ -41,7 +41,7 @@
     render(); notifyUrgent(); openFromHash();
   }
   const now = new Date();
-  let arcT = 0, feedData = null, arc = null, arcKind = 'booking', bkData = null, repDays = 90, unitFilter = '', bq = '', menuOpen = false, view = 'dashboard', cal = { y: now.getFullYear(), m: now.getMonth(), item: '', cat: '' }, bkTab = 'active', q = '', catf = '';
+  let arcT = 0, feedData = null, arc = null, arcKind = 'booking', bkData = null, repDays = 90, unitFilter = '', bq = '', menuOpen = false, view = 'dashboard', cal = { y: now.getFullYear(), m: now.getMonth(), item: '', cat: '' }, bkTab = 'active', q = '', catf = '', isort = 'name', iper = false;
 
   const rehomeToast = () => { const t = $('#toast'); if (t.parentNode !== document.body) document.body.appendChild(t); };
   document.addEventListener('close', e => { if (e.target.tagName === 'DIALOG') rehomeToast(); }, true); // a toast raised as a dialog closes carries on showing
@@ -831,14 +831,41 @@
       async d => { const ent = rows.map((r, k) => ({ itemId: r.i.id, n: r.n, date: d['r' + k], was: r.date })).filter(e => e.date && e.date !== e.was); if (!ent.length) return { ok: false, error: 'Change at least one date first.' };
         const res = await call('renewRegos', ent.map(e => ({ itemId: e.itemId, n: e.n, date: e.date }))); if (res.ok) toast('Updated ' + ent.length + ' rego' + (ent.length === 1 ? '' : 's')); return res; });
   }
+  // Items sorted by asset ID (lowest to highest). Runs of consecutive IDs on the same item are bundled into one line;
+  // "one line per ID" lists every ID instead. Items without IDs follow, by name.
+  const tagKey = t => { const m = /^(.*?)(\d+)$/.exec(t); return m ? { p: m[1].toLowerCase(), num: +m[2] } : { p: String(t).toLowerCase(), num: -1 }; };
+  const cmpTag = (a, b) => { const x = tagKey(a), y = tagKey(b); return x.p < y.p ? -1 : x.p > y.p ? 1 : (x.num - y.num) || a.localeCompare(b); };
+  function idList(xs) {
+    const ents = [], noId = [];
+    for (const it of xs) {
+      const mine = it.tracked ? Object.keys(it.units || {}).map(Number).filter(n => n >= 1 && n <= it.total && String(it.units[n].reg || '').trim()).map(n => ({ it, n, tag: String(it.units[n].reg).trim() })).sort((a, b) => cmpTag(a.tag, b.tag)) : [];
+      const missing = it.tracked ? it.total - mine.length : it.total;
+      if (missing > 0) noId.push({ it, missing });
+      if (iper) { ents.push(...mine.map(e => ({ ...e, run: [e] }))); continue; }
+      let run = null;
+      for (const e of mine) {
+        const k = tagKey(e.tag), pk = run && tagKey(run[run.length - 1].tag);
+        if (run && k.num >= 0 && pk.p === k.p && k.num === pk.num + 1) run.push(e); else { run = [e]; ents.push({ it, n: e.n, tag: e.tag, run }); }
+      }
+    }
+    ents.sort((a, b) => cmpTag(a.tag, b.tag) || a.it.name.localeCompare(b.it.name));
+    const rows = ents.map(e => {
+      const last = e.run[e.run.length - 1], many = e.run.length > 1, st = { store: 0, out: 0, oos: 0 }; e.run.forEach(r => { st[L.unitInfo(S, e.it, r.n).state]++; });
+      const stat = many ? `${st.store} in store${st.out ? ` · ${st.out} out` : ''}${st.oos ? ` · ${st.oos} need repair` : ''}` : st.out ? 'out' : st.oos ? 'needs repair' : 'in store';
+      return `<div class="card row" data-act="${many || !e.it.tracked ? 'item' : 'unit'}" data-id="${e.it.id}" data-item="${e.it.id}" data-n="${e.n}" style="cursor:pointer"><div class="sp"><b>${esc(e.it.name)}</b> <span class="tag">${esc(e.tag)}${many ? ' – ' + esc(last.tag) : ''}</span>${many ? ` <span class="small muted">${e.run.length} items</span>` : ` <span class="small muted">#${e.n}</span>`}
+        <div class="small muted">${stat}${e.it.category ? ' · ' + esc(e.it.category) : ''}${e.it.location ? ' · 📍 ' + esc(e.it.location) : ''}</div></div></div>`;
+    }).join('');
+    const none = noId.length ? `<h3>No asset ID</h3>` + noId.sort((a, b) => a.it.name.localeCompare(b.it.name)).map(x => `<div class="card row" data-act="item" data-id="${x.it.id}" style="cursor:pointer"><div class="sp"><b>${esc(x.it.name)}</b> <span class="small muted">${x.missing} without an ID${x.it.category ? ' · ' + esc(x.it.category) : ''}</span></div></div>`).join('') : '';
+    return (rows || '<div class="card muted">No items have asset IDs yet. Import from Asset Tiger, or add an ID to each numbered item under Details &amp; dates.</div>') + none;
+  }
   function items() {
     const t = todayStr(), qq = q.toLowerCase();
     const xs = S.items.filter(i => (!catf || (catf === '__none__' ? !i.category : i.category === catf)) && (!qq || (i.name + ' ' + i.code + ' ' + i.category + ' ' + i.location + ' ' + (i.tracked ? Object.keys(i.units || {}).map(n => (i.units[n] || {}).reg || '').join(' ') : '')).toLowerCase().includes(qq))).sort((a, b) => a.name.localeCompare(b.name));
     return `<div class="row"><h2 class="sp">Items</h2>${can() && S.items.some(isReg) ? '<button data-act="regos">🚗 Update regos</button>' : ''}<button data-act="sheet">🖨 Print sheet</button><button data-act="allqr">🏷 QR labels</button><button class="pri" data-act="additem">+ Add item</button></div>
     ${kitsCard()}
     ${(() => { const v = L.totalValue(S); return v.total || S.items.some(i => typeof i.value === 'number') ? `<div class="small muted" style="margin:.2rem 0 .5rem">💲 Equipment value: <b>${money(v.total)}</b>${v.missing ? ` · ${v.missing} item${v.missing === 1 ? ' has' : 's have'} no value entered` : ''}</div>` : ''; })()}
-    <div class="row" style="margin-bottom:.5rem"><input id="q" class="sp" placeholder="Search name, code, asset ID, category, location…" value="${esc(q)}">${categories().length ? `<select id="catf" style="width:auto;max-width:11rem"><option value="">All categories</option>${categories().map(c => `<option ${catf === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="__none__" ${catf === '__none__' ? 'selected' : ''}>(none)</option></select>` : ''}</div>
-    ${xs.map(i => { const s = L.stock(i, S.bookings, t), p = n => (n / i.total * 100).toFixed(1) + '%';
+    <div class="row" style="margin-bottom:.5rem"><input id="q" class="sp" placeholder="Search name, code, asset ID, category, location…" value="${esc(q)}">${categories().length ? `<select id="catf" style="width:auto;max-width:11rem"><option value="">All categories</option>${categories().map(c => `<option ${catf === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="__none__" ${catf === '__none__' ? 'selected' : ''}>(none)</option></select>` : ''}<select id="isort" style="width:auto" title="How to order the list"><option value="name" ${isort === 'name' ? 'selected' : ''}>Sort: Name</option><option value="id" ${isort === 'id' ? 'selected' : ''}>Sort: ID</option></select>${isort === 'id' ? `<label style="display:flex;gap:.3rem;align-items:center;margin:0;color:inherit;white-space:nowrap"><input type="checkbox" id="iper" ${iper ? 'checked' : ''}> One line per ID</label>` : ''}</div>
+    ${isort === 'id' ? idList(xs) : xs.map(i => { const s = L.stock(i, S.bookings, t), p = n => (n / i.total * 100).toFixed(1) + '%';
       return `<div class="card row" data-act="item" data-id="${i.id}" style="cursor:pointer"><div class="sp"><b>${esc(i.name)}</b> ${i.code ? `<span class="tag">${esc(i.code)}</span>` : ''}${i.checklistRequired ? ' <span class="tag amb">✔ checklist required</span>' : ''}${alsoTag(i)}${i.category ? ` <span class="muted small">${esc(i.category)}</span>` : ''}
         ${levelsLine(i)}<div class="small muted">${s.inStore} in store · ${s.out} out · ${s.oos} need repair${s.expired ? ` · <b style="color:#b3261e">${s.expired} rego expired</b>` : ''} · ${s.reserved} reserved${i.location ? ' · 📍 ' + esc(i.location) : ''}</div></div>
         <div style="width:160px"><div class="bar"><i class="b-in" style="width:${p(s.inStore)}"></i><i class="b-out" style="width:${p(s.out)}"></i><i class="b-bad" style="width:${p(s.oos + s.expired)}"></i></div><div class="small muted" style="text-align:right">of ${i.total}</div></div></div>`; }).join('') || '<p class="muted">No items.</p>'}
@@ -1565,6 +1592,8 @@
   document.addEventListener('change', async e => {
     if (e.target.dataset.role) { const r = await api('/api/admin', { action: 'setRole', id: e.target.dataset.role, role: e.target.value }); if (!r.ok) toast(r.error); loadAdmin(); }
     if (e.target.id === 'catf') { catf = e.target.value; render(); }
+    if (e.target.id === 'isort') { isort = e.target.value; render(); }
+    if (e.target.id === 'iper') { iper = e.target.checked; render(); }
     if (e.target.id === 'calcat') { cal.cat = e.target.value; if (cal.item && !inCat(item(cal.item), cal.cat)) cal.item = ''; render(); }
     if (e.target.id === 'calitem') { cal.item = e.target.value; render(); }
     if (e.target.id === 'file' && e.target.files[0]) {
