@@ -42,7 +42,7 @@ To reset the local database delete `.wrangler/` and re-run the migrations.
 
 ## Backups and limits
 - **Settings → Export** gives a JSON backup (and items CSV). Take one now and then. Restore from the same screen.
-- All inventory is one JSON document (limit about 1.8 MB, years of use for a typical group; bookings older than 2 years are dropped).
+- All inventory is one JSON document (limit about 1.8 MB, years of use for a typical group; returned or cancelled bookings older than 2 years, and activity beyond the newest 500 entries, move to an archive you can search on the Bookings page).
 - Reading and writing both need a connection; there is no offline mode.
 - Passwords are PBKDF2-hashed, sessions are 30-day HttpOnly cookies, and repeated wrong passwords lock an account for 15 minutes.
 - It installs on phones as an app (PWA). The service worker version in `public/sw.js` is bumped with each change so phones pick up updates.

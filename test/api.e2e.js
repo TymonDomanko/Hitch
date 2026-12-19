@@ -49,6 +49,8 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
   r = await admin('/api/admin', { action: 'invite', role: 'viewer' });
   assert((await viewer('/api/join', { code: r.code, name: 'Vic', email: 'vic@example.com', password: 'vics password' })).ok);
   assert((await leader('/api/admin', { action: 'list' })).status === 403); ok('leader cannot use admin API');
+  assert.strictEqual((await leader('/api/op', { op: 'importItems', args: [[{ name: 'Sneaky', total: 1 }]], today })).status, 403);
+  ok('leaders cannot import items');
   assert.strictEqual((await leader('/api/admin', { action: 'digestGet' })).status, 403); ok('digest settings are admin-only');
   // inventory ops
   r = await leader('/api/op', { op: 'saveItem', args: [{ name: 'Patrol tent', code: 'PT', total: 5 }], today }); assert(r.ok && r.state.items.length === 1);
@@ -133,6 +135,7 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
   for (let i = 0; i < 8; i++) await anon('/api/login', { name: 'Vic', password: 'wrong' + i });
   assert.strictEqual((await anon('/api/login', { name: 'Vic', password: 'vics password' })).status, 429); ok('lockout after repeated failures');
   // backup replace
+  r = await admin('/api/op', { op: 'importItems', args: [[{ name: 'Imported tarp', total: 3, category: 'Shelter' }]], today }); assert(r.ok && r.added === 1 && r.state.items.some(i => i.name === 'Imported tarp')); ok('only admins can import items');
   r = await admin('/api/op', { op: 'replaceState', args: [{ items: [], bookings: [] }], today }); assert(r.ok && r.state.items.length === 0); ok('admin import/reset');
   // email digest settings (admin only; sending itself needs a Resend key, so only validation and the "not set up" path run here)
   r = await admin('/api/admin', { action: 'digestGet' }); assert(r.ok && r.cfg.enabled === false && r.emailReady === false); ok('digest: defaults');
@@ -164,6 +167,53 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
   r = await admin('/api/op', { op: 'createBooking', args: [{ itemId: trl.id, qty: 2, start: today, end: today, borrower: 'Camp' }], today }); assert(!r.ok);
   r = await admin('/api/op', { op: 'createBooking', args: [{ itemId: trl.id, qty: 2, start: today, end: today, borrower: 'Camp', driver: 'Sam' }], today }); assert(!r.ok && /Only 1 of Boat trailer/.test(r.error)); // unit 1's registration ran out in 2020
   r = await admin('/api/op', { op: 'createBooking', args: [{ itemId: trl.id, qty: 1, start: today, end: today, borrower: 'Camp', driver: 'Sam' }], today }); assert(r.ok && r.booking.driver === 'Sam'); ok('trailers: expired unit blocked, driver mandatory');
+  assert(!(await viewer('/api/op', { op: 'saveTeam', args: [{ name: 'Cubs', members: ['Bob'] }], today })).ok); r = await admin('/api/op', { op: 'saveTeam', args: [{ name: 'Cubs', members: ['Bob'], maintenance: true }], today }); assert(r.ok && r.state.teams[0].maintenance); ok('teams: admin only');
+  { const it2 = (await admin('/api/op', { op: 'saveItem', args: [{ name: 'Undo tent', total: 3 }], today })).item;
+    const bk = (await admin('/api/op', { op: 'createBooking', args: [{ itemId: it2.id, qty: 1, start: today, end: today, borrower: 'U' }], today })).booking;
+    r = await admin('/api/op', { op: 'cancelBooking', args: [bk.id], today }); assert(r.ok && r.ids[0] === bk.id);
+    r = await admin('/api/op', { op: 'undoCancel', args: [r.ids], today }); assert(r.ok && r.state.bookings.find(b => b.id === bk.id).status === 'booked');
+    await admin('/api/op', { op: 'cancelBooking', args: [bk.id], today });
+    r = await admin('/api/op', { op: 'deleteItem', args: [it2.id], today }); assert(r.ok && r.removed.item.id === it2.id);
+    assert(!(await viewer('/api/op', { op: 'restoreItem', args: [r.removed], today })).ok);
+    r = await admin('/api/op', { op: 'restoreItem', args: [r.removed], today }); assert(r.ok && r.state.items.some(i => i.id === it2.id)); ok('undo: cancel and delete come back'); }
+  { await admin('/api/op', { op: 'saveItem', args: [{ name: 'Cal tent', total: 3, category: 'Camping' }], today }); await admin('/api/op', { op: 'saveItem', args: [{ name: 'Cal boat', total: 3, category: 'Boats' }], today });
+    const st = (await admin('/api/state')).state, ct = st.items.find(i => i.name === 'Cal tent'), cb = st.items.find(i => i.name === 'Cal boat');
+    await admin('/api/op', { op: 'createBooking', args: [{ itemId: ct.id, qty: 2, start: today, end: today, borrower: 'Scout hike' }], today });
+    await admin('/api/op', { op: 'createBooking', args: [{ itemId: cb.id, qty: 1, start: today, end: today, borrower: 'Regatta' }], today });
+    assert(!(await anon('/api/feeds', { action: 'list' })).ok);
+    r = await admin('/api/feeds', { action: 'create', label: 'Camping', cats: ['Camping'] }); assert(r.ok && /^[0-9a-f]{64}$/.test(r.token));
+    const get = async t => { const x = await fetch(BASE + '/cal/' + t + '.ics'); return [x.status, await x.text(), x.headers.get('content-type')]; };
+    let [code, txt, ct2] = await get(r.token); assert(code === 200 && /text\/calendar/.test(ct2) && /SUMMARY:Scout hike - Booked/.test(txt) && !/Regatta/.test(txt) && /Cal tent/.test(txt.replace(/\r\n /g, '')) && /X-WR-CALNAME:.*Camping/.test(txt));
+    const all = (await admin('/api/feeds', { action: 'create', cats: [] })).token; assert(/Regatta/.test((await get(all))[1]));
+    assert((await get('0'.repeat(64)))[0] === 404 && (await admin('/api/feeds', { action: 'list' })).feeds.length === 2);
+    assert(!(await viewer('/api/feeds', { action: 'delete', token: r.token })).feeds); assert((await get(r.token))[0] === 200); // someone else can't delete it
+    await admin('/api/feeds', { action: 'delete', token: r.token }); assert((await get(r.token))[0] === 404); ok('iCal feed: private link, category filter, delete'); }
   assert(!(await viewer('/api/op', { op: 'setExpiryWarn', args: [60, 30], today })).ok && (await admin('/api/op', { op: 'setExpiryWarn', args: [60, 30], today })).ok); ok('expiry window: admin only');
+  { // backups + hardening
+    let r = await admin('/api/admin', { action: 'backupNow' }); assert(r.ok);
+    r = await admin('/api/admin', { action: 'backupList' }); assert(r.ok && r.backups.length >= 1 && r.backups[0].kind === 'manual');
+    const id = r.backups[0].id;
+    const g = await admin('/api/admin', { action: 'backupGet', id }); assert(g.ok && Array.isArray(g.state.items)); ok('admin can take, list and download a backup');
+    assert((await viewer('/api/admin', { action: 'backupList' })).status === 403); ok('only admins can see backups');
+    const n0 = g.state.items.length;
+    r = await admin('/api/op', { op: 'saveItem', args: [{ name: 'Temp thing', code: 'TT', total: 1 }], today }); assert(r.ok && r.state.items.length === n0 + 1);
+    r = await admin('/api/admin', { action: 'backupRestore', id }); assert(r.ok);
+    r = await admin('/api/state'); assert.strictEqual(r.state.items.length, n0);
+    r = await admin('/api/admin', { action: 'backupList' }); assert(r.backups.some(b => b.kind === 'restore')); ok('restore rolls back and keeps a pre-restore copy');
+    r = await admin('/api/op', { op: 'saveItem', args: [{ name: 'Big', code: 'BG', total: 1, notes: 'x'.repeat(120000) }], today }); assert(!r.ok); ok('oversized changes are refused');
+    { // archive instead of delete
+      const cur = (await admin('/api/state')).state;
+      const old = { id: 'oldb1', itemId: cur.items[0].id, qty: 1, borrower: 'Archived Annie', purpose: 'Long ago', start: '2019-01-01', end: '2019-01-03', status: 'returned' };
+      r = await admin('/api/op', { op: 'replaceState', args: [{ items: cur.items, bookings: cur.bookings.concat(old), log: cur.log }], today }); assert(r.ok);
+      r = await admin('/api/op', { op: 'saveItem', args: [{ name: 'Nudge', code: 'NG', total: 1 }], today });
+      assert(!r.state.bookings.some(b => b.id === 'oldb1'));
+      r = await viewer('/api/archive', { kind: 'booking', q: 'annie' }); assert(r.ok && r.rows.length === 1 && r.rows[0].data.borrower === 'Archived Annie'); ok('old bookings are archived, not deleted, and searchable');
+      r = await viewer('/api/archive', { kind: 'booking', q: 'nobody' }); assert(r.ok && r.rows.length === 0);
+    }
+    r = await admin('/api/op', { op: 'saveItem', args: [{ name: 'Rego trailer', code: 'RT', total: 1, kind: 'trailer' }], today }); const rt = r.state.items.find(i => i.name === 'Rego trailer');
+    r = await viewer('/api/op', { op: 'renewRegos', args: [[{ itemId: rt.id, n: 1, date: '2030-01-01' }]], today }); assert.strictEqual(r.status, 403);
+    r = await admin('/api/op', { op: 'renewRegos', args: [[{ itemId: rt.id, n: 1, date: '2030-01-01' }]], today }); assert(r.ok && r.state.items.find(i => i.id === rt.id).units[1].dates['Rego expiry'] === '2030-01-01'); ok('renew regos: leaders and admins only');
+    r = await admin('/api/op', { op: 'replaceState', args: [{ items: [1], bookings: [] }], today }); assert(!r.ok); ok('import rejects malformed items');
+  }
 console.log(n + ' checks passed');
 })().catch(e => { console.error('FAIL', e); process.exit(1); });

@@ -26,3 +26,16 @@ migrations_dir = "migrations"
 
 [env.demo.triggers]
 crons = ["0 17 * * *"]
+
+# Preview of the develop branch: `npm run deploy:preview`. Same as the demo (example data, reset nightly, email off) but built from develop.
+[env.preview]
+name = "hitch-preview"
+vars = { DEMO = "1" }
+
+[[env.preview.d1_databases]]
+binding = "DB"
+database_name = "hitch-preview"
+migrations_dir = "migrations"
+
+[env.preview.triggers]
+crons = ["0 17 * * *"]

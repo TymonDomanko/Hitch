@@ -17,10 +17,10 @@ function same(a, b) { if (a.length !== b.length) return false; let r = 0; for (l
 const RANK = { viewer: 0, leader: 1, admin: 2 };
 // operation -> minimum role
 const OPS = {
-  saveItem: 'leader', createBooking: 'leader', createBookings: 'leader', checkOutMany: 'leader', returnMany: 'leader', cancelBooking: 'leader', editBooking: 'leader', setResponsible: 'leader', saveUnit: 'leader', checkOut: 'leader', returnBooking: 'leader',
+  importItems: 'admin', renewRegos: 'leader', saveItem: 'leader', createBooking: 'leader', createBookings: 'leader', checkOutMany: 'leader', returnMany: 'leader', cancelBooking: 'leader', editBooking: 'leader', setResponsible: 'leader', saveUnit: 'leader', checkOut: 'leader', returnBooking: 'leader',
   reportIssue: 'leader', reportUnitIssue: 'leader', setLevels: 'leader', moveState: 'leader', scanCheckOut: 'leader', resolveIssue: 'leader', addTask: 'leader', deleteTask: 'leader', completeTask: 'leader',
   saveKit: 'leader', deleteKit: 'leader', savePatrol: 'leader', deletePatrol: 'leader', saveEvent: 'leader', deleteEvent: 'leader', saveEventPatrol: 'leader', moveEventReturn: 'leader', deleteEventPatrol: 'leader',
-  deleteItem: 'admin', setReadyWarn: 'admin', setExpiryWarn: 'admin', replaceState: 'admin',
+  deleteItem: 'admin', setReadyWarn: 'admin', setExpiryWarn: 'admin', saveTeam: 'admin', deleteTeam: 'admin', restoreItem: 'admin', undoCancel: 'leader', replaceState: 'admin',
 };
 const MAX_JSON = 1800000; // D1 rows are limited to 2 MB
 const DEMO_MAX_JSON = 400000; // the public demo is kept small
@@ -29,14 +29,20 @@ const DEMO_USERS = { admin: 'Demo Admin', leader: 'Demo Leader', viewer: 'Demo V
 const DEMO_BLOCKED = 'Not available in the demo.';
 // Put the demo back to the sample data (dates are relative to today) and sign everyone out.
 async function seedDemo(env) {
-  const today = L.toISO(new Date()), out = JSON.stringify(L.demoState(today));
+  const today = L.toISO(new Date()), st = L.demoState(today), out = JSON.stringify(st);
   await env.DB.prepare('UPDATE state SET json=?, version=version+1 WHERE id=1').bind(out).run();
+  // the Archive tab: a few old bookings and activity entries from before the 2-year cut-off
+  const pick = n => (st.items.find(i => i.name === n) || {}).id, old = d => L.addDays(today, -d);
+  const arc = [['Patrol tent', 5, 1020, 'Scouts', 'Group camp'], ['Gazebo', 1, 990, 'Beavers', 'Fete stall'], ['Rucksack 60L', 6, 905, 'Explorers', 'Duke of Edinburgh qualifier'], ['Trangia stove', 4, 850, 'Cubs', 'Cooking badge'], ['Patrol tent', 4, 780, 'Venturers', 'Winter camp']];
+  await env.DB.prepare("DELETE FROM archive").run();
+  await env.DB.batch(arc.map(([n, qty, ago, who, why], k) => env.DB.prepare('INSERT INTO archive (kind,ref,day,data) VALUES (?,?,?,?)').bind('booking', 'demo' + k, old(ago - 2), JSON.stringify({ id: 'demo' + k, itemId: pick(n), qty, start: old(ago), end: old(ago - 2), borrower: who, purpose: why, status: k === 3 ? 'cancelled' : 'returned' })))
+    .concat(['Added Patrol tent (×8)', 'Added Trangia stove (×10)', 'Scouts took 5× Patrol tent', 'Scouts returned 5× Patrol tent'].map((msg, k) => env.DB.prepare('INSERT INTO archive (kind,ref,day,data) VALUES (?,?,?,?)').bind('log', null, old(1100 - k), JSON.stringify({ t: old(1100 - k), msg, who: 'Demo Admin' })))));
   await env.DB.prepare("INSERT OR REPLACE INTO meta (key,value) VALUES ('demo_seeded',?)").bind(today).run();
   await env.DB.prepare('DELETE FROM sessions').run();
 }
 
 const json = (data, status = 200, headers = {}) =>
-  new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
+  new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...headers } });
 const fail = (error, status = 400) => json({ ok: false, error }, status);
 
 function cookieHeader(token, url, maxAge) {
@@ -97,6 +103,7 @@ async function applyOp(env, user, op, args, today) {
   if (isDemo(env) && op === 'replaceState') return fail(DEMO_BLOCKED + ' Use Reset demo in Settings.', 403);
   if (RANK[user.role] < RANK[OPS[op]]) return fail('Your role does not allow that.', 403);
   if (!Array.isArray(args) || args.length > 6) return fail('Bad request.');
+  if (op !== 'replaceState' && JSON.stringify(args).length > 100000) return fail('That is too much data for one change.');
   if (op === 'setResponsible') { // only a real leader or admin can be made responsible; use the name as stored
     const u = await env.DB.prepare('SELECT name,role FROM users WHERE lower(name)=lower(?)').bind(String(args[1] || '').trim()).first();
     if (!u || u.role === 'viewer') return fail('Choose a leader or admin.');
@@ -110,9 +117,9 @@ async function applyOp(env, user, op, args, today) {
     let res;
     if (op === 'replaceState') {
       const n = args[0];
-      if (!n || !Array.isArray(n.items) || !Array.isArray(n.bookings)) return fail('That is not a valid backup.');
+      if (!n || !Array.isArray(n.items) || !Array.isArray(n.bookings) || ![...n.items, ...n.bookings].every(x => x && typeof x === 'object' && !Array.isArray(x))) return fail('That is not a valid backup.');
       state.items = n.items; state.bookings = n.bookings;
-      state.patrols = Array.isArray(n.patrols) ? n.patrols : []; state.events = Array.isArray(n.events) ? n.events : []; state.log = Array.isArray(n.log) ? n.log.slice(0, 500) : [];
+      state.patrols = Array.isArray(n.patrols) ? n.patrols : []; state.events = Array.isArray(n.events) ? n.events : []; state.log = Array.isArray(n.log) ? n.log.slice(0, 500) : []; state.trimmed = Array.isArray(n.log) ? n.log.slice(500).filter(e => e && typeof e === 'object') : [];
       state.actor = user.name; res = { ok: true };
       state.log.unshift({ t: today, msg: 'Data replaced (import/reset)', who: user.name });
     } else {
@@ -121,19 +128,40 @@ async function applyOp(env, user, op, args, today) {
     }
     if (!res || !res.ok) return json(Object.assign({ ok: false }, res || {}), 200);
     delete state.actor; delete state.actorRole;
-    // keep the document small: forget returned/cancelled bookings older than two years
-    const cutoff = L.addDays(today, -730);
-    state.bookings = state.bookings.filter(b => !((b.status === 'returned' || b.status === 'cancelled') && b.end < cutoff));
+    // keep the document small: move returned/cancelled bookings older than two years (and log entries past 500) into the archive table
+    const cutoff = L.addDays(today, -730), isOld = b => (b.status === 'returned' || b.status === 'cancelled') && b.end < cutoff;
+    const toArchive = state.bookings.filter(isOld).map(b => ['booking', String(b.id), b.end, b]).concat((state.trimmed || []).map(e => ['log', null, String(e.t || today), e]));
+    state.bookings = state.bookings.filter(b => !isOld(b)); delete state.trimmed;
     const out = JSON.stringify(state);
     if (out.length > (isDemo(env) ? DEMO_MAX_JSON : MAX_JSON)) return fail(isDemo(env) ? 'The demo is full. Use Reset demo in Settings.' : 'The inventory data is too large. Remove old items or history.');
     const r = await env.DB.prepare('UPDATE state SET json=?, version=version+1 WHERE id=1 AND version=?').bind(out, row.version).run();
-    if (r.meta.changes === 1) return json(Object.assign({}, res, { ok: true, version: row.version + 1, state }));
+    if (r.meta.changes === 1) {
+      if (toArchive.length) await env.DB.batch(toArchive.map(([k, ref, day, d]) => env.DB.prepare('INSERT OR IGNORE INTO archive (kind,ref,day,data) VALUES (?,?,?,?)').bind(k, ref, day, JSON.stringify(d)))).catch(e => console.error('archive', e));
+      return json(Object.assign({}, res, { ok: true, version: row.version + 1, state }));
+    }
   }
   return fail('Busy – please try again.', 409);
 }
 
+
+/* ---------- automatic backups ---------- */
+async function gz(text) { return b64(new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer())); }
+async function gunzip(data) { const u = Uint8Array.from(atob(data), c => c.charCodeAt(0)); return await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text(); }
+const KEEP = { auto: 30, manual: 10, restore: 5 };
+async function takeBackup(env, kind, today) {
+  const row = await env.DB.prepare('SELECT json FROM state WHERE id=1').first();
+  const data = await gz(row.json);
+  await env.DB.prepare('INSERT INTO backups (taken,kind,bytes,data) VALUES (?,?,?,?)').bind(today, kind, row.json.length, data).run();
+  await env.DB.prepare('DELETE FROM backups WHERE kind=? AND id NOT IN (SELECT id FROM backups WHERE kind=? ORDER BY id DESC LIMIT ?)').bind(kind, kind, KEEP[kind]).run();
+}
+async function runBackup(env) {
+  const cfg = await getDigest(env), today = localToday(cfg.tz);
+  if (await env.DB.prepare("SELECT 1 FROM backups WHERE kind='auto' AND taken=?").bind(today).first()) return;
+  await takeBackup(env, 'auto', today);
+}
+
 /* ---------- email digest (daily cron; sent through Resend) ---------- */
-const DIGEST_DEFAULT = { enabled: false, to: [], freq: 'daily', soon: 7, tz: 'Australia/Sydney', lastSent: '', overdue: true, every: 2 };
+const DIGEST_DEFAULT = { enabled: false, to: [], freq: 'daily', soon: 7, tz: 'Australia/Sydney', lastSent: '', overdue: true, every: 2, start: true, startDays: 1, expiry: true };
 const getDigest = async env => {
   const r = await env.DB.prepare("SELECT value FROM meta WHERE key='digest'").first();
   return Object.assign({}, DIGEST_DEFAULT, r ? JSON.parse(r.value) : {});
@@ -239,6 +267,37 @@ async function runOverdue(env) {
   return Object.assign(last, { count: m.count, sent });
 }
 
+// Packing-list reminder to whoever made a booking, shortly before it starts (falls back to the summary addresses if they have no email).
+async function runStart(env) {
+  const cfg = await getDigest(env);
+  if (!cfg.enabled || !cfg.start) return { ok: true, skipped: 'off' };
+  const today = localToday(cfg.tz), state = JSON.parse((await env.DB.prepare('SELECT json FROM state WHERE id=1').first()).json);
+  L.migrateBundles(state);
+  const row = await env.DB.prepare("SELECT value FROM meta WHERE key='startSent'").first(), sent = row ? JSON.parse(row.value) : {};
+  const ms = L.startReminders(state, today, sent, cfg.startDays, await group(env)); let n = 0;
+  for (const m of ms) {
+    const u = m.by ? await env.DB.prepare('SELECT email FROM users WHERE lower(name)=?').bind(m.by.toLowerCase()).first() : null;
+    const to = u && u.email ? [u.email] : cfg.to; if (!to.length) continue;
+    const r = await sendEmail(env, to, m.subject, m.text, m.html); if (r.ok) { n++; m.ids.forEach(id => { sent[id] = today; }); }
+  }
+  if (n) { const live = {}; for (const b of state.bookings) if (b.status === 'booked' && sent[b.id]) live[b.id] = sent[b.id];
+    await env.DB.prepare("INSERT OR REPLACE INTO meta (key,value) VALUES ('startSent',?)").bind(JSON.stringify(live)).run(); }
+  return { ok: true, sent: n };
+}
+
+// Weekly (Mondays) email to the summary addresses about rego / insurance dates that are close or past.
+async function runExpiry(env) {
+  const cfg = await getDigest(env);
+  if (!cfg.enabled || !cfg.expiry || !cfg.to.length) return { ok: true, skipped: 'off' };
+  const today = localToday(cfg.tz); if (localDow(cfg.tz) !== 'Mon') return { ok: true, skipped: 'not Monday' };
+  const row = await env.DB.prepare("SELECT value FROM meta WHERE key='expirySent'").first(); if (row && row.value === today) return { ok: true, skipped: 'already sent' };
+  const state = JSON.parse((await env.DB.prepare('SELECT json FROM state WHERE id=1').first()).json), m = L.expiryEmail(state, today, await group(env));
+  if (!m) return { ok: true, skipped: 'nothing expiring' };
+  const r = await sendEmail(env, cfg.to, m.subject, m.text, m.html);
+  if (r.ok) await env.DB.prepare("INSERT OR REPLACE INTO meta (key,value) VALUES ('expirySent',?)").bind(today).run();
+  return r;
+}
+
 async function admin(env, user, body, url) {
   if (user.role !== 'admin') return fail('Admins only.', 403);
   if (isDemo(env) && !['list', 'digestGet'].includes(body.action)) return fail(DEMO_BLOCKED, 403);
@@ -248,6 +307,23 @@ async function admin(env, user, body, url) {
       const users = (await env.DB.prepare('SELECT id,name,role,email FROM users ORDER BY name').all()).results;
       const invites = (await env.DB.prepare('SELECT id,role,expires,created_by,multi,max_uses,uses FROM invites WHERE expires>? ORDER BY id').bind(Math.floor(Date.now() / 1000)).all()).results;
       return json({ ok: true, users, invites });
+    }
+    case 'backupList': return json({ ok: true, backups: (await env.DB.prepare('SELECT id,taken,kind,bytes,length(data) size FROM backups ORDER BY id DESC').all()).results });
+    case 'backupNow': await takeBackup(env, 'manual', localToday((await getDigest(env)).tz)); return json({ ok: true });
+    case 'backupGet': {
+      const b = await env.DB.prepare('SELECT taken,data FROM backups WHERE id=?').bind(id).first();
+      if (!b) return fail('No such backup.');
+      return json({ ok: true, taken: b.taken, state: JSON.parse(await gunzip(b.data)) });
+    }
+    case 'backupRestore': {
+      const b = await env.DB.prepare('SELECT data FROM backups WHERE id=?').bind(id).first();
+      if (!b) return fail('No such backup.');
+      const text = await gunzip(b.data), st = JSON.parse(text);
+      if (!st || !Array.isArray(st.items) || !Array.isArray(st.bookings)) return fail('That backup is damaged.');
+      await takeBackup(env, 'restore', localToday((await getDigest(env)).tz));
+      st.log = Array.isArray(st.log) ? st.log : []; st.log.unshift({ t: localToday((await getDigest(env)).tz), msg: 'Restored from a backup', who: user.name });
+      await env.DB.prepare('UPDATE state SET json=?, version=version+1 WHERE id=1').bind(JSON.stringify(st)).run();
+      return json({ ok: true });
     }
     case 'invite': {
       if (!(body.role in RANK)) return fail('Bad role.');
@@ -271,6 +347,7 @@ async function admin(env, user, body, url) {
       if (t.role === 'admin' && admins <= 1 && (body.action === 'remove' || body.role !== 'admin')) return fail('There must be at least one admin.');
       if (body.action === 'remove') {
         await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(id).run();
+        await env.DB.prepare('DELETE FROM feeds WHERE user_id=?').bind(id).run();
         await env.DB.prepare('DELETE FROM users WHERE id=?').bind(id).run();
       } else {
         if (!(body.role in RANK)) return fail('Bad role.');
@@ -293,7 +370,7 @@ async function admin(env, user, body, url) {
       const soon = Math.min(60, Math.max(1, parseInt(body.soon, 10) || 7)), tz = String(body.tz || 'Australia/Sydney');
       if (!validTz(tz)) return fail('Unknown time zone.');
       const old = await getDigest(env);
-      await putDigest(env, { enabled: !!body.enabled, to, freq: body.freq, soon, tz, lastSent: old.lastSent, overdue: body.overdue !== false, every: Math.min(14, Math.max(1, parseInt(body.every, 10) || 2)) });
+      await putDigest(env, { enabled: !!body.enabled, to, freq: body.freq, soon, tz, lastSent: old.lastSent, overdue: body.overdue !== false, every: Math.min(14, Math.max(1, parseInt(body.every, 10) || 2)), start: body.start !== false, startDays: Math.min(3, Math.max(0, isNaN(parseInt(body.startDays, 10)) ? 1 : parseInt(body.startDays, 10))), expiry: body.expiry !== false });
       return json({ ok: true });
     }
     case 'digestTest': { const r = await runDigest(env, true); return json(r.ok ? r : { ok: false, error: r.error }); }
@@ -307,6 +384,29 @@ async function admin(env, user, body, url) {
       return json({ ok: true });
     }
   }
+  return fail('Unknown action.');
+}
+
+/* ---------- calendar (iCal) feeds: a secret link per feed, read-only, optionally limited to some categories ---------- */
+async function icalResponse(env, token) {
+  const f = await env.DB.prepare('SELECT f.*, u.id uid FROM feeds f JOIN users u ON u.id=f.user_id WHERE f.token=?').bind(token).first();
+  if (!f) return new Response('Not found', { status: 404 });
+  const state = JSON.parse((await env.DB.prepare('SELECT json FROM state WHERE id=1').first()).json); L.migrateBundles(state);
+  const cfg = await getDigest(env), cats = JSON.parse(f.cats || '[]');
+  const body = L.icalFeed(state, { cats, today: localToday(cfg.tz), groupName: await group(env), label: f.label, stamp: new Date().toISOString().replace(/[-:]|\.\d+/g, '') });
+  return new Response(body, { headers: { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'private, max-age=300', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex', 'content-disposition': 'inline; filename="hitch.ics"' } });
+}
+async function feeds(env, user, body) {
+  if (body.action === 'list') return json({ ok: true, feeds: (await env.DB.prepare('SELECT token,label,cats,created FROM feeds WHERE user_id=? ORDER BY created DESC').bind(user.id).all()).results.map(f => ({ token: f.token, label: f.label, cats: JSON.parse(f.cats || '[]'), created: f.created })) });
+  if (body.action === 'create') {
+    if (isDemo(env)) return fail(DEMO_BLOCKED, 403);
+    const n = (await env.DB.prepare('SELECT COUNT(*) c FROM feeds WHERE user_id=?').bind(user.id).first()).c; if (n >= 10) return fail('You can have up to 10 calendar links. Delete one you no longer use.');
+    const cats = Array.isArray(body.cats) ? [...new Set(body.cats.map(c => String(c).trim().slice(0, 40)).filter(Boolean))].slice(0, 30) : [];
+    const label = String(body.label || '').trim().slice(0, 40), token = hex(crypto.getRandomValues(new Uint8Array(32)));
+    await env.DB.prepare('INSERT INTO feeds (token,user_id,label,cats,created) VALUES (?,?,?,?,?)').bind(token, user.id, label, JSON.stringify(cats), new Date().toISOString().slice(0, 10)).run();
+    return json({ ok: true, token });
+  }
+  if (body.action === 'delete') { await env.DB.prepare('DELETE FROM feeds WHERE token=? AND user_id=?').bind(String(body.token || ''), user.id).run(); return json({ ok: true }); }
   return fail('Unknown action.');
 }
 
@@ -390,6 +490,7 @@ async function handle(req, env) {
     if (since === row.version) return json({ ok: true, unchanged: true, version: row.version });
     return json({ ok: true, version: row.version, state: JSON.parse(row.json) });
   }
+  if (path === '/api/feeds' && req.method === 'POST') return feeds(env, user, body);
   if (path === '/api/people' && req.method === 'POST') { // names only, for choosing who is responsible
     const us = (await env.DB.prepare("SELECT name,role FROM users WHERE role<>'viewer' ORDER BY name").all()).results;
     return json({ ok: true, people: us.map(u => u.name) });
@@ -404,6 +505,11 @@ async function handle(req, env) {
   }
   if (path === '/api/op' && req.method === 'POST' && !user.email) return fail('Add your email address first (you will be asked when the page reloads).', 403);
   if (path === '/api/op' && req.method === 'POST') return applyOp(env, user, body.op, body.args, body.today);
+  if (path === '/api/archive' && req.method === 'POST') {
+    const kind = body.kind === 'log' ? 'log' : 'booking', q = String(body.q || '').trim().toLowerCase().slice(0, 60);
+    const rows = (await env.DB.prepare('SELECT id,day,data FROM archive WHERE kind=? AND lower(data) LIKE ? ORDER BY day DESC, id DESC LIMIT 200').bind(kind, '%' + q.replace(/[%_\\]/g, '') + '%').all()).results;
+    return json({ ok: true, kind, rows: rows.map(r => ({ id: r.id, day: r.day, data: JSON.parse(r.data) })) });
+  }
   if (path === '/api/password' && req.method === 'POST') {
     if (isDemo(env)) return fail(DEMO_BLOCKED, 403);
     const u = await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(user.id).first();
@@ -420,6 +526,8 @@ async function handle(req, env) {
 export default {
   async fetch(req, env) {
     const path = new URL(req.url).pathname;
+    const cal = /^\/cal\/([0-9a-f]{64})\.ics$/.exec(path);
+    if (cal && req.method === 'GET') { try { return await icalResponse(env, cal[1]); } catch (e) { console.error(e); return new Response('Server error', { status: 500 }); } }
     if (!path.startsWith('/api/')) return env.ASSETS.fetch(req);
     try { return await handle(req, env); } catch (e) {
       console.error(e);
@@ -429,5 +537,5 @@ export default {
   },
   async scheduled(event, env, ctx) {
     if (isDemo(env)) { ctx.waitUntil(seedDemo(env).catch(e => console.error('demo reset', e))); return; } // the demo never sends mail
-    ctx.waitUntil(runDigest(env, false).catch(e => console.error('digest', e)).then(() => runOverdue(env)).catch(e => console.error('overdue', e))); },
+    ctx.waitUntil(runBackup(env).catch(e => console.error('backup', e)).then(() => runDigest(env, false)).catch(e => console.error('digest', e)).then(() => runOverdue(env)).catch(e => console.error('overdue', e)).then(() => runStart(env)).catch(e => console.error('start', e)).then(() => runExpiry(env)).catch(e => console.error('expiry', e))); },
 };
