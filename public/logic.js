@@ -363,6 +363,8 @@
     if (nameTaken(s, name, data.id)) return { ok: false, error: 'An item with that name already exists.' };
     const total = parseInt(data.total, 10);
     if (!(total >= 1)) return { ok: false, error: 'Quantity must be at least 1.' };
+    if ((data.kind === 'trailer' || (data.kind === 'boat' && !(data.noRego === undefined ? !!(data.id && (s.items.find(i => i.id === data.id) || {}).noRego) : data.noRego === true || data.noRego === 'on' || data.noRego === 'true'))) && total !== 1)
+      return { ok: false, error: 'Each trailer or registered boat is its own item with quantity 1. Add one item per trailer (e.g. "Boat trailer A", "Boat trailer B").' };
     const required = data.checklistRequired === true || data.checklistRequired === 'on' || data.checklistMode === 'compulsory';
     if (required && !String(data.checklist || '').trim()) return { ok: false, error: 'Add at least one checklist line to make the checklist compulsory.' };
     const bought = String(data.purchased || '').trim(); // purchase date and what each one cost (both optional)
@@ -739,6 +741,10 @@
       }
       const purpose = (d.purpose || '').trim(), driver = String(d.driver == null ? '' : d.driver).trim().slice(0, 60);
       for (const x of group) { const xi = st.items.find(i => i.id === x.itemId); if (xi && xi.needsDriver && !driver && d.driver !== undefined) return { ok: false, error: `${xi.name} needs a named ${DRIVER.toLowerCase()}.` }; }
+      for (const x of group) { // a numbered unit already on the booking must stay registered / in date until the new end
+        const xi = st.items.find(i => i.id === x.itemId);
+        for (const n of x.units || []) { const ex = expiredReqs(xi, n, end); if (ex.length) return { ok: false, error: `${unitName(xi, n)}: ${ex[0].name} runs out on ${ex[0].date}, before ${end}. Renew it first, or choose an earlier date.` }; }
+      }
       for (const x of group) {
         const it = st.items.find(i => i.id === x.itemId), need = x.status === 'out' ? x.qty - (x.returned || 0) : root * (x.ratio || 1);
         const av = available(it, st.bookings, x.status === 'out' ? x.start : start, end, today, x.id);
@@ -1040,10 +1046,8 @@
     createBooking(s, { itemId: gaz.id, qty: 1, start: a(20), end: a(24), assign: { type: 'event', eventId: camp.id } }, a(-30));
     reportIssue(s, stove.id, 1, 'Burner dented, leaking fuel', a(-3));
     // trailers and boats: numbered units, dated requirements and a mandatory driver / skipper
-    const trl = add({ name: 'Boat trailer', code: 'BTR', total: 3, category: 'Boating', location: 'Boat shed', kind: 'trailer' });
-    saveUnit(s, trl.id, 1, { reg: 'TRL-101', serial: '6T9BT2019K1000101', note: '', dates: { 'Rego expiry': a(300) } }, t);
-    saveUnit(s, trl.id, 2, { reg: 'TRL-102', serial: '6T9BT2019K1000102', note: '', dates: { 'Rego expiry': a(12) } }, t);
-    saveUnit(s, trl.id, 3, { reg: 'TRL-103', serial: '6T9BT2019K1000103', note: '', dates: { 'Rego expiry': a(-5) } }, t); // expired: can't be booked
+    const trailer = (name, code, reg, d) => { const it = add({ name, code, total: 1, category: 'Boating', location: 'Boat shed', kind: 'trailer' }); saveUnit(s, it.id, 1, { reg, serial: '6T9BT2019K' + reg.slice(-3), note: '', dates: { 'Rego expiry': a(d) } }, t); return it; };
+    const trl = trailer('Boat trailer A', 'BTA', 'TRL-101', 300), trlB = trailer('Boat trailer B', 'BTB', 'TRL-102', 12), trlC = trailer('Boat trailer C', 'BTC', 'TRL-103', -5); // C: expired, can't be booked
     createBooking(s, { itemId: trl.id, qty: 1, start: a(6), end: a(8), borrower: 'Explorers', purpose: 'Sailing day', driver: 'Pat Lee' }, a(-30));
 
     /* ---- more of everything, so the demo shows what the app can do ---- */
@@ -1073,14 +1077,14 @@
     addTask(s, dome.id, 'Waterproof the flysheets', 180, a(-200)); addTask(s, ruck.id, 'Check straps & buckles', 120, a(-130));
     completeTask(s, ruck.id, ruck.tasks[0].id, 'All good, two buckles replaced', a(-125));
     // trailers and boats: usage history on a trailer, a second trailer in use now, boats with their own Rego / skipper
-    const tUse = (st, en, who, why, drv, n) => { const b = createBooking(s, { itemId: trl.id, qty: 1, start: a(st), end: a(en), borrower: who, purpose: why, driver: drv }, a(st - 10)).booking; scanCheckOut(s, b.id, n, null, a(st)); returnBooking(s, b.id, { qty: 1, units: [n] }, a(en)); };
-    tUse(-60, -58, 'Scouts', 'Regatta', 'Sam Wood', 1); tUse(-33, -31, 'Venturers', 'Lake day', 'Priya Nair', 1); tUse(-21, -20, 'Explorers', 'Sailing training', 'Pat Lee', 2); tUse(-9, -8, 'Scouts', 'Boat shed move', 'Sam Wood', 1);
+    const tUse = (tr, st, en, who, why, drv) => { const b = createBooking(s, { itemId: tr.id, qty: 1, start: a(st), end: a(en), borrower: who, purpose: why, driver: drv }, a(st - 10)).booking; scanCheckOut(s, b.id, 1, null, a(st)); returnBooking(s, b.id, { qty: 1, units: [1] }, a(en)); };
+    tUse(trl, -60, -58, 'Scouts', 'Regatta', 'Sam Wood'); tUse(trl, -33, -31, 'Venturers', 'Lake day', 'Priya Nair'); tUse(trlB, -21, -20, 'Explorers', 'Sailing training', 'Pat Lee'); tUse(trl, -9, -8, 'Scouts', 'Boat shed move', 'Sam Wood');
     const canoe = add({ name: 'Canoe', code: 'CAN', total: 5, category: 'Boating', location: 'Boat shed', kind: 'boat', noRego: true, tracked: true }); // canoes and sailing boats don't need registering or a skipper; numbered here so each canoe has its own history
     worth(canoe, a(-600), 650);
     [1, 2, 3, 4, 5].forEach(n => saveUnit(s, canoe.id, n, { reg: 'CAN-0' + n, serial: 'HIN-' + (7000 + n), note: n === 4 ? 'Cracked seat, still paddles fine' : '' }, t));
-    const mb = add({ name: 'Rescue motorboat', code: 'MTR', total: 2, category: 'Boating', location: 'Boat shed', kind: 'boat' }); // motorboats do
-    worth(mb, a(-800), 4200);
-    [[1, 'QB 4471', 200], [2, 'QB 4472', -2]].forEach(([n, reg, d]) => saveUnit(s, mb.id, n, { reg, serial: 'HIN-MB' + n, note: '', dates: { 'Rego expiry': a(d) } }, t));
+    // motorboats do need rego, and each one is its own item
+    const motor = (name, code, reg, d, bought) => { const it = add({ name, code, total: 1, category: 'Boating', location: 'Boat shed', kind: 'boat' }); worth(it, a(bought), 4200); saveUnit(s, it.id, 1, { reg, serial: 'HIN-' + code, note: '', dates: { 'Rego expiry': a(d) } }, t); return it; };
+    motor('Rescue boat Alpha', 'MBA', 'QB 4471', 200, -800); motor('Rescue boat Bravo', 'MBB', 'QB 4472', -2, -700); // Bravo's rego has run out
     const cb = createBooking(s, { itemId: canoe.id, qty: 2, start: a(-1), end: a(1), borrower: 'Venturers', purpose: 'River paddle', driver: 'Jo Marsh' }, a(-12)).booking; scanCheckOut(s, cb.id, 1, null, a(-1)); scanCheckOut(s, cb.id, 3, null, a(-1));
     createBooking(s, { itemId: canoe.id, qty: 3, start: a(14), end: a(16), borrower: 'Scouts', purpose: 'Canoe skills', driver: 'Pat Lee' }, a(-2));
     createBooking(s, { itemId: trl.id, qty: 1, start: a(14), end: a(16), borrower: 'Scouts', purpose: 'Canoe skills', driver: 'Pat Lee' }, a(-2));

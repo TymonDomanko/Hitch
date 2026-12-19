@@ -570,7 +570,7 @@ t('packing-list reminders: one email per pickup, bundles together, only once', (
   assert(L.startReminders(s, '2026-12-09', { [m[0].ids[0]]: 1, [m[0].ids[1]]: 1 }, 1, 'Grp').length === 0);
 });
 t('expiry email, usage report, undo cancel and undo delete, unit history', () => {
-  const s = L.newState(); const v = L.saveItem(s, { name: 'Trailer', total: 2, kind: 'trailer' }, '2026-12-01').item; s.actor = 'Ann';
+  const s = L.newState(); const v = L.saveItem(s, { name: 'Trailer', total: 1, kind: 'trailer' }, '2026-12-01').item; s.actor = 'Ann';
   assert(L.expiryEmail(s, '2026-12-01', 'G') === null);
   L.saveUnit(s, v.id, 1, { reg: 'AB1', serial: 'V1', dates: { 'Rego expiry': '2026-12-20' } }, '2026-12-01');
   const e = L.expiryEmail(s, '2026-12-01', 'G'); assert(e && e.count === 1 && /Trailer #1/.test(e.text));
@@ -615,7 +615,9 @@ t('teams: admin-made groups of leaders share bookings, and can be given Maintena
 });
 t('vehicle type: trailers and boats are numbered, need a driver and carry a Rego expiry; gear is untouched', () => {
   const s = L.emptyState ? L.emptyState() : { items: [], bookings: [], patrols: [], events: [], log: [] };
-  const v = L.saveItem(s, { name: 'Box trailer', total: 2, kind: 'trailer' }, '2026-12-01').item;
+  const v = L.saveItem(s, { name: 'Box trailer', total: 1, kind: 'trailer' }, '2026-12-01').item;
+  assert(!L.saveItem(s, { name: 'Two trailers', total: 2, kind: 'trailer' }, '2026-12-01').ok && !L.saveItem(s, { name: 'Two motorboats', total: 3, kind: 'boat' }, '2026-12-01').ok); // one trailer / registered boat per item
+  assert(L.saveItem(s, { name: 'Canoes', total: 4, kind: 'boat', noRego: true }, '2026-12-01').ok); // unregistered boats can be several
   assert(v.kind === 'trailer' && v.tracked && v.needsDriver && v.requirements.length === 1 && v.requirements[0] === 'Rego expiry');
   const g = L.saveItem(s, { name: 'Tent', total: 2 }, '2026-12-01').item;
   assert(g.kind === '' && !g.tracked && !g.needsDriver && !g.requirements.length);
@@ -668,11 +670,11 @@ t('trailers and boats: dated requirements block expired units; driver / skipper 
 });
 t('renewRegos updates many units at once, logs it, and unblocks an expired trailer', () => {
   const s = L.newState(), T = '2026-12-01';
-  const a = L.saveItem(s, { name: 'Trailer A', total: 2, kind: 'trailer' }, T).item, b = L.saveItem(s, { name: 'Boat B', total: 1, kind: 'boat' }, T).item;
-  L.saveUnit(s, a.id, 1, { reg: 'A1', dates: { 'Rego expiry': '2026-11-20' } }, T); L.saveUnit(s, a.id, 2, { reg: 'A2', dates: { 'Rego expiry': '2027-03-01' } }, T);
+  const a = L.saveItem(s, { name: 'Trailer A', total: 1, kind: 'trailer' }, T).item, a2 = L.saveItem(s, { name: 'Trailer A2', total: 1, kind: 'trailer' }, T).item, b = L.saveItem(s, { name: 'Boat B', total: 1, kind: 'boat' }, T).item;
+  L.saveUnit(s, a.id, 1, { reg: 'A1', dates: { 'Rego expiry': '2026-11-20' } }, T); L.saveUnit(s, a2.id, 1, { reg: 'A2', dates: { 'Rego expiry': '2027-03-01' } }, T);
   assert(!L.renewRegos(s, [{ itemId: a.id, n: 1, date: 'nope' }], T).ok);
   assert(!L.renewRegos(s, [{ itemId: a.id, n: 9, date: '2027-12-01' }], T).ok);
-  const r = L.renewRegos(s, [{ itemId: a.id, n: 1, date: '2027-11-20' }, { itemId: b.id, n: 1, date: '2027-06-01' }, { itemId: a.id, n: 2, date: '2027-03-01' }], T);
+  const r = L.renewRegos(s, [{ itemId: a.id, n: 1, date: '2027-11-20' }, { itemId: b.id, n: 1, date: '2027-06-01' }, { itemId: a2.id, n: 1, date: '2027-03-01' }], T);
   assert(r.ok && r.changed === 2);
   assert.strictEqual(a.units[1].dates['Rego expiry'], '2027-11-20'); assert.strictEqual(a.units[1].reg, 'A1'); assert(/Rego expiry 2026-11-20 → 2027-11-20/.test(a.units[1].log[0].text));
   assert.strictEqual(b.units[1].dates['Rego expiry'], '2027-06-01');
@@ -680,7 +682,7 @@ t('renewRegos updates many units at once, logs it, and unblocks an expired trail
   assert(!L.alerts(s, T).some(x => x.type === 'expiry' && x.itemId === a.id && x.unit === 1));
 });
 t('an expired rego takes that unit out of "in store" today', () => {
-  const s = L.newState(), T = '2026-12-01', a = L.saveItem(s, { name: 'Trailer', total: 3, kind: 'trailer' }, T).item;
+  const s = L.newState(), T = '2026-12-01', a = L.saveItem(s, { name: 'Trailer', total: 3, tracked: true, requirements: 'Rego expiry' }, T).item;
   L.saveUnit(s, a.id, 1, { dates: { 'Rego expiry': '2027-05-01' } }, T); L.saveUnit(s, a.id, 3, { dates: { 'Rego expiry': '2026-11-25' } }, T);
   const st = L.stock(a, s.bookings, T); assert.strictEqual(st.expired, 1); assert.strictEqual(st.inStore, 2);
   assert.strictEqual(L.stock(a, s.bookings, '2026-11-20').expired, 0);
@@ -694,12 +696,13 @@ t('boats can be unregistered (canoes, sailing boats); motorboats and trailers st
   assert(L.createBooking(s, { itemId: c.id, qty: 1, start: '2026-12-05', end: '2026-12-06', borrower: 'X' }, T).ok); // no skipper needed
   assert(!L.createBooking(s, { itemId: m.id, qty: 1, start: '2026-12-05', end: '2026-12-06', borrower: 'X' }, T).ok); // motorboats still do
   L.saveItem(s, { id: c.id, name: 'Canoe', total: 2, kind: 'boat' }, T); assert(c.noRego && !c.needsDriver); // editing without saying keeps it unregistered
-  L.saveItem(s, { id: c.id, name: 'Canoe', total: 2, kind: 'boat', noRego: false }, T); assert(!c.noRego && c.requirements.length === 1 && c.needsDriver && c.tracked);
+  assert(!L.saveItem(s, { id: c.id, name: 'Canoe', total: 2, kind: 'boat', noRego: false }, T).ok); // several can't be one registered item
+  L.saveItem(s, { id: c.id, name: 'Canoe', total: 1, kind: 'boat', noRego: false }, T); assert(!c.noRego && c.requirements.length === 1 && c.needsDriver && c.tracked);
 });
 t('the demo data shows the main features', () => {
   const T = '2026-12-14', s = L.demoState(T), al = L.alerts(s, T).map(a => a.type), nm = x => s.items.find(i => i.name === x);
   ['overdue', 'missed', 'shortfall', 'expiry', 'issue', 'taskOverdue', 'low', 'returnSoon', 'bookedSoon', 'stateAction'].forEach(k => assert(al.includes(k), 'alert ' + k));
-  assert(nm('Canoe').noRego && !nm('Canoe').needsDriver && nm('Rescue motorboat').requirements.length === 1 && nm('Boat trailer').needsDriver);
+  assert(nm('Canoe').noRego && !nm('Canoe').needsDriver && nm('Rescue boat Alpha').requirements.length === 1 && nm('Boat trailer A').needsDriver && nm('Boat trailer A').total === 1);
   assert(nm('Climbing harness').requirements[0] === 'Inspection due' && nm('Dome tent').tracked && nm('Gas bottle').returnStates.length === 3);
   assert(s.kits.length >= 2 && s.teams.length >= 2 && s.patrols.length >= 2 && s.events.length >= 2);
   assert(s.bookings.some(b => b.status === 'cancelled') && s.bookings.some(b => b.status === 'returned' && b.returnedAt > b.end) && s.bookings.some(b => b.status === 'out' && b.returned > 0));
@@ -719,5 +722,15 @@ t('importing items: new, merge, cleaned up, all or nothing', () => {
   assert(!L.importItems(s2, Array.from({ length: 201 }, (_, i) => ({ name: 'x' + i, total: 1 })), T).ok);
   const tr = L.saveItem(s2, { name: 'Trailer', total: 1, kind: 'trailer' }, T); assert(tr.ok);
   assert(!L.importItems(s2, [{ name: 'Trailer', total: 1, mode: 'merge' }], T).ok);
+});
+t('editing an out booking cannot run past the rego of the unit it holds', () => {
+  const s = L.newState(), T = '2026-12-08', tr = L.saveItem(s, { name: 'Trailer', total: 1, kind: 'trailer' }, T).item;
+  L.saveUnit(s, tr.id, 1, { dates: { 'Rego expiry': '2026-12-10' } }, T);
+  const b = L.createBooking(s, { itemId: tr.id, qty: 1, start: '2026-12-08', end: '2026-12-09', borrower: 'D', driver: 'Jo' }, T).booking;
+  assert(L.scanCheckOut(s, b.id, 1, null, T).ok);
+  const bad = L.editBooking(s, b.id, { end: '2026-12-20', driver: 'Jo' }, T); const cur = () => s.bookings.find(x => x.id === b.id);
+  assert(!bad.ok && /Trailer #1: Rego expiry runs out on 2026-12-10/.test(bad.error) && cur().end === '2026-12-09');
+  assert(L.editBooking(s, b.id, { end: '2026-12-10', driver: 'Jo' }, T).ok && cur().end === '2026-12-10');
+  L.renewRegos(s, [{ itemId: tr.id, n: 1, date: '2027-12-10' }], T); assert(L.editBooking(s, b.id, { end: '2026-12-20', driver: 'Jo' }, T).ok);
 });
 console.log(n + ' tests passed');

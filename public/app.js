@@ -864,7 +864,7 @@
       <label id="trackedrow" style="display:${isReg(i) ? 'none' : 'flex'};gap:.5rem;align-items:center;color:inherit;font-size:.95rem"><input type="checkbox" name="tracked" ${i.tracked ? 'checked' : ''}> <b>Track each one individually</b> <span class="muted small">(numbered #1, #2… each with its own QR code – e.g. bell tents)</span></label>
       <label>Type</label><select name="kind"><option value="" ${i.kind ? '' : 'selected'}>Gear (tents, stoves, etc.)</option><option value="trailer" ${i.kind === 'trailer' ? 'selected' : ''}>Trailer</option><option value="boat" ${i.kind === 'boat' ? 'selected' : ''}>Boat</option></select>
       <label id="regorow" style="display:${i.kind === 'boat' ? 'flex' : 'none'};gap:.5rem;align-items:center;color:inherit;font-size:.95rem"><input type="checkbox" name="rego" ${i.noRego ? '' : 'checked'}> <b>Needs registration (rego)</b> <span class="muted small">– motorboats yes. Canoes and sailing boats: no rego, no skipper needed, treated like normal gear.</span></label>
-      <div class="small muted" id="kindhint" style="display:${isReg(i) ? '' : 'none'}">Trailers and boats are tracked one by one. Registered ones (trailers, motorboats) have a Rego number, VIN and Rego expiry, and one with expired rego can't be booked. Every booking needs a named driver / skipper.</div>
+      <div class="small muted" id="kindhint" style="display:${isReg(i) ? '' : 'none'}">Trailers and boats are tracked one by one. Each trailer or registered boat is its own item (quantity 1) with its Rego number, VIN and Rego expiry; one with expired rego can't be booked. Every booking needs a named driver / skipper.</div>
       <div id="vehunits"></div>
       <div class="two"><div><label>Purchase date (optional)</label><input type="date" name="purchased" value="${esc(i.purchased || '')}"></div>
       <div><label>Value of each one, $ (optional)</label><input name="value" inputmode="decimal" value="${i.value == null ? '' : i.value}" placeholder="e.g. 120.00"></div></div>
@@ -900,6 +900,7 @@
       const val = (n, k) => { const el = box.querySelector(`[name="u${n}_${k}"]`); return el ? el.value : undefined; };
       const renderVeh = () => {
         const reged = ks.value === 'trailer' || (ks.value === 'boat' && rg.checked);
+        tot.readOnly = reged; if (reged) tot.value = 1; // each trailer / registered boat is its own item
         if (!reged) { box.innerHTML = ''; return; }
         const n = Math.max(1, Math.min(40, parseInt(tot.value, 10) || 1)), un = (i.units || {});
         box.innerHTML = '<h3 style="margin:.8rem 0 .3rem">Each ' + (ks.value === 'boat' ? 'boat' : 'trailer') + '</h3>' + Array.from({ length: n }, (_, k) => k + 1).map(m => { const u = un[m] || {}, g = (key, dflt) => { const v = val(m, key); return v === undefined ? dflt : v; };
