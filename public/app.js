@@ -833,11 +833,11 @@
   }
   function items() {
     const t = todayStr(), qq = q.toLowerCase();
-    const xs = S.items.filter(i => (!catf || (catf === '__none__' ? !i.category : i.category === catf)) && (!qq || (i.name + ' ' + i.code + ' ' + i.category + ' ' + i.location).toLowerCase().includes(qq))).sort((a, b) => a.name.localeCompare(b.name));
+    const xs = S.items.filter(i => (!catf || (catf === '__none__' ? !i.category : i.category === catf)) && (!qq || (i.name + ' ' + i.code + ' ' + i.category + ' ' + i.location + ' ' + (i.tracked ? Object.keys(i.units || {}).map(n => (i.units[n] || {}).reg || '').join(' ') : '')).toLowerCase().includes(qq))).sort((a, b) => a.name.localeCompare(b.name));
     return `<div class="row"><h2 class="sp">Items</h2>${can() && S.items.some(isReg) ? '<button data-act="regos">🚗 Update regos</button>' : ''}<button data-act="sheet">🖨 Print sheet</button><button data-act="allqr">🏷 QR labels</button><button class="pri" data-act="additem">+ Add item</button></div>
     ${kitsCard()}
     ${(() => { const v = L.totalValue(S); return v.total || S.items.some(i => typeof i.value === 'number') ? `<div class="small muted" style="margin:.2rem 0 .5rem">💲 Equipment value: <b>${money(v.total)}</b>${v.missing ? ` · ${v.missing} item${v.missing === 1 ? ' has' : 's have'} no value entered` : ''}</div>` : ''; })()}
-    <div class="row" style="margin-bottom:.5rem"><input id="q" class="sp" placeholder="Search name, code, category, location…" value="${esc(q)}">${categories().length ? `<select id="catf" style="width:auto;max-width:11rem"><option value="">All categories</option>${categories().map(c => `<option ${catf === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="__none__" ${catf === '__none__' ? 'selected' : ''}>(none)</option></select>` : ''}</div>
+    <div class="row" style="margin-bottom:.5rem"><input id="q" class="sp" placeholder="Search name, code, asset ID, category, location…" value="${esc(q)}">${categories().length ? `<select id="catf" style="width:auto;max-width:11rem"><option value="">All categories</option>${categories().map(c => `<option ${catf === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="__none__" ${catf === '__none__' ? 'selected' : ''}>(none)</option></select>` : ''}</div>
     ${xs.map(i => { const s = L.stock(i, S.bookings, t), p = n => (n / i.total * 100).toFixed(1) + '%';
       return `<div class="card row" data-act="item" data-id="${i.id}" style="cursor:pointer"><div class="sp"><b>${esc(i.name)}</b> ${i.code ? `<span class="tag">${esc(i.code)}</span>` : ''}${i.checklistRequired ? ' <span class="tag amb">✔ checklist required</span>' : ''}${alsoTag(i)}${i.category ? ` <span class="muted small">${esc(i.category)}</span>` : ''}
         ${levelsLine(i)}<div class="small muted">${s.inStore} in store · ${s.out} out · ${s.oos} need repair${s.expired ? ` · <b style="color:#b3261e">${s.expired} rego expired</b>` : ''} · ${s.reserved} reserved${i.location ? ' · 📍 ' + esc(i.location) : ''}</div></div>
@@ -966,12 +966,15 @@
     const chips = i.total > 6 ? `<div class="tabs">${[['', 'All'], ['attn', 'Needs attention']].map(([k, n]) => `<button class="sm ${unitFilter === k ? 'on' : ''}" data-act="unitfilter" data-v="${k}" data-id="${i.id}">${n}</button>`).join('')}</div>` : '';
     return `<h3>Each one <span class="small muted">(tap one for its page, scan its QR code to open it on a phone)</span></h3>${chips}${rows.join('') || '<div class="card muted">Nothing needs attention. 🎉</div>'}`;
   }
-  const qrUrl = (it, n) => location.origin + '/#' + (n ? `u=${it.id}.${n}` : `i=${it.id}`);
+  // A unit with its own asset ID (not a registered vehicle) gets a QR code made from that ID, so labels stay valid if numbering changes
+  const assetTag = (it, n) => { const t = n && !isReg(it) ? String(((it.units || {})[n] || {}).reg || '').trim() : ''; return /^[A-Za-z0-9._-]{1,40}$/.test(t) && findTag(t).length === 1 ? t : ''; };
+  const findTag = t => { const out = [], low = String(t).trim().toLowerCase(); if (!low) return out; S.items.forEach(it => { if (it.tracked && !isReg(it)) Object.keys(it.units || {}).forEach(n => { if (+n <= it.total && String(it.units[n].reg || '').trim().toLowerCase() === low) out.push([it, +n]); }); }); return out; };
+  const qrUrl = (it, n) => location.origin + '/#' + (assetTag(it, n) ? `a=${assetTag(it, n)}` : n ? `u=${it.id}.${n}` : `i=${it.id}`);
   function qrSvg(url) { const q = qrcode(0, 'M'); q.addData(url); q.make(); return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
   function labelsHtml(ids) {
     const items = ids.map(item).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name)), cells = [];
     for (const it of items) for (let n = it.tracked ? 1 : 0; n <= (it.tracked ? it.total : 0); n++) {
-      cells.push(`<div class="qrl">${qrSvg(qrUrl(it, n))}<div class="qn">${esc(n ? L.unitName(it, n) : it.name)}</div><div class="qs">${esc(groupName)}</div></div>`);
+      cells.push(`<div class="qrl">${qrSvg(qrUrl(it, n))}<div class="qn">${esc(n ? L.unitName(it, n) : it.name)}${assetTag(it, n) ? ' · ' + esc(assetTag(it, n)) : ''}</div><div class="qs">${esc(groupName)}</div></div>`);
     }
     return cells.length ? `<div class="qrgrid">${cells.join('')}</div>` : '<p class="muted">Nothing to label.</p>';
   }
@@ -1027,11 +1030,15 @@
     });
   });
   function openFromHash() {
+    const a = /^#a=([A-Za-z0-9._-]{1,40})$/.exec(location.hash);
+    if (a && me && S) { history.replaceState(null, '', location.pathname + location.search); const f = findTag(a[1]); if (f.length) unitDialog(f[0][0].id, f[0][1]); else toast('No item has the asset ID ' + a[1] + '.'); return; }
     const m = /^#(u|i)=([A-Za-z0-9]+)(?:\.(\d+))?$/.exec(location.hash); if (!m || !me || !S) return;
     history.replaceState(null, '', location.pathname + location.search);
     if (m[1] === 'u') unitDialog(m[2], m[3]); else if (item(m[2])) itemDetail(m[2]); else toast('That item no longer exists.');
   }
   window.addEventListener('hashchange', openFromHash);
+  // A barcode scanner types the asset ID and presses Enter: open that item straight away
+  document.addEventListener('keydown', e => { if (e.key !== 'Enter' || !e.target || e.target.id !== 'q' || !S) return; const f = findTag(e.target.value); if (f.length === 1) { e.preventDefault(); q = ''; unitDialog(f[0][0].id, f[0][1]); } });
   // how it came back lately, for items with return states
   // what state the units sitting in store are in (from pickups, returns and counts)
   function levelsLine(i) {
@@ -1158,13 +1165,13 @@
   /* ---------- import from a spreadsheet (Asset Tiger, Excel, CSV) ---------- */
   const IMP = window.ScoutImport;
   let imp = null;
-  const impNew = () => ({ step: 1, fileName: '', sheets: [], sheetIdx: 0, headerRow: 0, preset: 'generic', map: {}, noteCols: [], opts: { group: false, fixCase: true, us: false, lineValue: false }, rows: [], catMap: {}, locMap: {}, busy: false, result: null, err: '' });
-  const IMP_FIELDS = [['name', 'Item name *'], ['qty', 'Quantity'], ['category', 'Category'], ['location', 'Location'], ['code', 'Code / asset tag'], ['purchased', 'Purchase date'], ['value', 'Value (each)'], ['notes', 'Notes']];
+  const impNew = () => ({ step: 1, fileName: '', sheets: [], sheetIdx: 0, headerRow: 0, preset: 'generic', map: {}, noteCols: [], opts: { group: false, units: false, fixCase: true, us: false, lineValue: false }, rows: [], catMap: {}, locMap: {}, busy: false, result: null, err: '' });
+  const IMP_FIELDS = [['name', 'Item name *'], ['qty', 'Quantity'], ['category', 'Category'], ['location', 'Location'], ['code', 'Code / asset tag'], ['purchased', 'Purchase date'], ['value', 'Value (each)'], ['notes', 'Notes'], ['serial', 'Serial number (each one)'], ['status', 'Status / condition (each one)']];
   const impGrid = () => (imp.sheets[imp.sheetIdx] || { rows: [] }).rows;
   function impGuess() {
     const g = impGrid(); let h = g.findIndex((r, i) => i < 15 && r.filter(c => String(c).trim()).length >= 2); if (h < 0) h = 0; imp.headerRow = h;
     const heads = g[h] || []; imp.preset = IMP.detectPreset(heads); const m = IMP.guessMap(heads, imp.preset); imp.map = m.map; imp.noteCols = m.noteCols;
-    imp.opts.group = imp.preset === 'assettiger'; imp.opts.lineValue = imp.preset === 'scoutform';
+    imp.opts.group = imp.preset === 'assettiger'; imp.opts.units = imp.preset === 'assettiger' && imp.map.code >= 0; imp.opts.lineValue = imp.preset === 'scoutform';
   }
   function impRows() { imp.rows = IMP.buildRows(impGrid(), imp.headerRow, imp.map, imp.noteCols, imp.opts, S.items.map(i => i.name)); }
   const impCat = r => (r.category in imp.catMap ? imp.catMap[r.category] : r.category), impLoc = r => (r.location in imp.locMap ? imp.locMap[r.location] : r.location);
@@ -1174,7 +1181,7 @@
       if (!r.include || (r.dup && r.action === 'skip')) continue;
       const k = r.name.trim().toLowerCase(); if (!k) return { error: 'An included row has no name.' };
       if (!r.dup) { if (seen.has(k)) return { error: `"${r.name}" appears twice. Rename one or untick it.` }; seen.add(k); }
-      out.push({ name: r.name.trim(), total: r.qty, category: impCat(r), location: impLoc(r), code: r.code, purchased: r.purchased, value: r.value, notes: r.notes, mode: r.dup ? 'merge' : 'new' });
+      out.push({ name: r.name.trim(), total: r.units ? r.units.length : r.qty, units: r.units || undefined, category: impCat(r), location: impLoc(r), code: r.code, purchased: r.purchased, value: r.value, notes: r.notes, mode: r.dup ? 'merge' : 'new' });
     }
     return { rows: out };
   }
@@ -1209,6 +1216,7 @@
       return `${back}<div style="margin:.2rem 0 .7rem">${steps}</div>${err}
       <div class="card"><b>Clean-up options</b>
         <label style="display:flex;gap:.5rem;align-items:flex-start;color:inherit"><input type="checkbox" data-imp="opt" data-k="group" ${imp.opts.group ? 'checked' : ''}> <span><b>Combine rows with the same name into one item</b> with a quantity<br><span class="small muted">For lists with one row per asset (like Asset Tiger). Asset tags are kept in the notes.</span></span></label>
+        ${imp.map.code >= 0 ? `<label style="display:flex;gap:.5rem;align-items:flex-start;color:inherit"><input type="checkbox" data-imp="opt" data-k="units" ${imp.opts.units ? 'checked' : ''}> <span><b>Track each one individually</b> (numbered #1, #2…) <span class="small muted"><br>With "combine" on, same-name assets become one bundled item, and each asset keeps its own <b>asset ID</b> as its label and QR code, its serial number and its status. Handy when you already have asset tags or barcodes on the gear.</span></span></label>` : ''}
         <label style="display:flex;gap:.5rem;align-items:flex-start;color:inherit"><input type="checkbox" data-imp="opt" data-k="lineValue" ${imp.opts.lineValue ? 'checked' : ''}> <span>The value is for the whole line (divide by quantity to get the value of each one)</span></label>
         <label style="display:flex;gap:.5rem;align-items:center;color:inherit"><input type="checkbox" data-imp="opt" data-k="fixCase" ${imp.opts.fixCase ? 'checked' : ''}> Fix ALL CAPS and all lowercase names, categories and locations</label>
         <label style="display:flex;gap:.5rem;align-items:center;color:inherit"><input type="checkbox" data-imp="opt" data-k="us" ${imp.opts.us ? 'checked' : ''}> Dates in the file are month/day/year (US style). Otherwise day/month/year.</label></div>
@@ -1218,11 +1226,11 @@
       <div style="overflow:auto"><table class="pack" style="min-width:680px"><tr><th></th><th>Name</th><th>Qty</th><th>Category</th><th>Location</th><th>Value</th><th>Notes</th></tr>
       ${rows.map((r, i) => `<tr style="${r.include ? '' : 'opacity:.5'}"><td><input type="checkbox" data-imp="inc" data-i="${i}" ${r.include ? 'checked' : ''}></td>
         <td><input data-imp="name" data-i="${i}" value="${esc(r.name)}" style="min-width:9rem">${r.dup ? `<div class="small"><span class="tag amb">Already in Hitch</span> <select data-imp="dup" data-i="${i}" class="sm"><option value="skip" ${r.action === 'skip' ? 'selected' : ''}>Skip it</option><option value="merge" ${r.action === 'merge' ? 'selected' : ''}>Add ${r.qty} to the existing ${esc(r.dup)}</option></select></div>` : ''}${r.issues.map(x => `<div class="small" style="color:var(--amb)">⚠ ${esc(x)}</div>`).join('')}</td>
-        <td><input type="number" min="1" data-imp="qty" data-i="${i}" value="${r.qty}" style="width:4.5rem"></td><td class="small">${esc(impCat(r))}</td><td class="small">${esc(impLoc(r))}</td><td class="small">${r.value ? '$' + esc(r.value) : ''}${r.purchased ? '<div class="muted">' + esc(r.purchased) + '</div>' : ''}</td><td class="small muted" style="max-width:14rem">${esc(r.notes.slice(0, 80))}${r.notes.length > 80 ? '…' : ''}${r.n > 1 ? `<div>${r.n} rows combined</div>` : ''}</td></tr>`).join('')}</table></div>
+        <td><input type="number" min="1" data-imp="qty" data-i="${i}" value="${r.units ? r.units.length : r.qty}" ${r.units ? 'readonly title="One for each asset ID"' : ''} style="width:4.5rem"></td><td class="small">${esc(impCat(r))}</td><td class="small">${esc(impLoc(r))}</td><td class="small">${r.value ? '$' + esc(r.value) : ''}${r.purchased ? '<div class="muted">' + esc(r.purchased) + '</div>' : ''}</td><td class="small muted" style="max-width:14rem">${esc(r.notes.slice(0, 80))}${r.notes.length > 80 ? '…' : ''}${r.n > 1 ? `<div>${r.n} rows combined</div>` : ''}</td></tr>`).join('')}</table></div>
       <div class="row" style="margin-top:.8rem"><button data-act="impprev">← Columns</button><span class="sp"></span><button class="pri" data-act="impgo" ${inc.length && !imp.busy ? '' : 'disabled'}>${imp.busy ? 'Importing…' : 'Import ' + inc.length + ' item' + (inc.length === 1 ? '' : 's')}</button></div>`;
     }
     const r = imp.result || {};
-    return `${back}<div style="margin:.2rem 0 .7rem">${steps}</div><div class="card"><h3 style="margin-top:0">✅ Imported</h3><p>${r.added || 0} new item${r.added === 1 ? '' : 's'} added${r.merged ? ` and ${r.merged} existing item${r.merged === 1 ? '' : 's'} topped up` : ''}.</p><p class="small muted">${demoMode ? '' : 'A backup of everything as it was is in Settings → Automatic backups if you need to roll back. '}Next you can open <b>Items</b> to fill in checklists, return states and numbering for the gear that needs them.</p>
+    return `${back}<div style="margin:.2rem 0 .7rem">${steps}</div><div class="card"><h3 style="margin-top:0">✅ Imported</h3><p>${r.added || 0} new item${r.added === 1 ? '' : 's'} added${r.tracked ? `, with ${r.tracked} numbered one${r.tracked === 1 ? '' : 's'} keeping their asset IDs` : ''}${r.merged ? ` and ${r.merged} existing item${r.merged === 1 ? '' : 's'} topped up` : ''}.</p><p class="small muted">${demoMode ? '' : 'A backup of everything as it was is in Settings → Automatic backups if you need to roll back. '}Next you can open <b>Items</b> to fill in checklists, return states and numbering for the gear that needs them.</p>
       <div class="row"><button class="pri" data-act="impitems">Go to Items</button><button data-act="impagain">Import another file</button></div></div>`;
   }
   async function impLoad(file) {
@@ -1239,13 +1247,15 @@
     const p = impPayload(); if (p.error) { imp.err = p.error; return render(); }
     imp.err = ''; imp.busy = true; render();
     if (!demoMode) { const b = await api('/api/admin', { action: 'backupNow' }); if (!b.ok) { imp.err = 'Could not save a backup first: ' + b.error; imp.busy = false; return render(); } }
-    let added = 0, merged = 0;
-    for (let i = 0; i < p.rows.length; i += 60) {
-      const r = await call('importItems', p.rows.slice(i, i + 60));
+    let added = 0, merged = 0, tracked = 0; const chunks = []; let cur = [], units = 0;
+    for (const r of p.rows) { const k = r.units ? r.units.length : 0; if (cur.length && (cur.length >= 60 || units + k > 80)) { chunks.push(cur); cur = []; units = 0; } cur.push(r); units += k; }
+    if (cur.length) chunks.push(cur);
+    for (const c of chunks) {
+      const r = await call('importItems', c);
       if (!r.ok) { imp.err = (added || merged ? `Stopped part way (${added + merged} done before this). ` : '') + r.error; imp.busy = false; return render(); }
-      added += r.added; merged += r.merged;
+      added += r.added; merged += r.merged; tracked += r.tracked || 0;
     }
-    imp.busy = false; imp.result = { added, merged }; imp.step = 4; render();
+    imp.busy = false; imp.result = { added, merged, tracked }; imp.step = 4; render();
   }
   document.addEventListener('change', e => {
     if (e.target.id === 'impfile' && e.target.files[0] && imp) { impLoad(e.target.files[0]); return; }

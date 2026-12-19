@@ -77,6 +77,18 @@ t('scout form: section headings become categories, totals and form text skipped'
   const m = I.guessMap(f[0], 'scoutform'), rows = I.buildRows(f, 0, m.map, [], { lineValue: true, fixCase: true }, []);
   assert.strictEqual(rows[1].qty, 4); assert.strictEqual(rows[1].value, '200'); assert.strictEqual(rows[1].category, 'Tents / Flys'); assert.strictEqual(rows[3].qty, 1); assert.strictEqual(rows[3].value, '60');
 });
+t('asset tiger: assets bundled into one item, each keeping its asset ID, serial and status', () => {
+  const g = [['Asset Tag ID', 'Description', 'Serial No', 'Status', 'Cost', 'Category'],
+    ['A-1', 'Dome tent', 'S1', 'Available', '$100', 'Tents'], ['A-2', 'dome TENT', 'S2', 'Needs repair', '$100', 'Tents'], ['A-3', 'Dome tent', '', '', '$100', 'Tents'], ['B-1', 'Stove', 'X', '', '$20', 'Cooking']];
+  const m = I.guessMap(g[0], 'assettiger'); assert.strictEqual(m.map.serial, 2); assert.strictEqual(m.map.status, 3); assert(!m.noteCols.includes(2) && !m.noteCols.includes(3));
+  const rows = I.buildRows(g, 0, m.map, m.noteCols, { group: true, units: true, fixCase: true }, []);
+  assert.strictEqual(rows.length, 2); const t = rows[0];
+  assert.strictEqual(t.qty, 3); assert.strictEqual(t.code, ''); assert.deepStrictEqual(t.units, [{ tag: 'A-1', serial: 'S1', note: 'Available' }, { tag: 'A-2', serial: 'S2', note: 'Needs repair' }, { tag: 'A-3', serial: '', note: '' }]);
+  assert.strictEqual(rows[1].units.length, 1); assert.strictEqual(rows[1].units[0].tag, 'B-1');
+  const dup = I.buildRows([g[0], ['A-1', 'Tent', '', '', '', ''], ['A-1', 'Pole', '', '', '', '']], 0, m.map, [], { group: true, units: true }, []);
+  assert(dup.every(r => r.issues.some(x => /Asset ID used more than once/.test(x))));
+  assert.strictEqual(I.buildRows(g, 0, m.map, m.noteCols, { group: true }, [])[0].units, null);
+});
 t('old .xls files are read, and match the same file as .xlsx', async () => {
   const fs = require('fs'), d = __dirname + '/fixtures/';
   const a = await I.readFile(fs.readFileSync(d + 'form.xls'), 'f.xls'), b = await I.readFile(fs.readFileSync(d + 'form.xlsx'), 'f.xlsx');

@@ -136,6 +136,8 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
   assert.strictEqual((await anon('/api/login', { name: 'Vic', password: 'vics password' })).status, 429); ok('lockout after repeated failures');
   // backup replace
   r = await admin('/api/op', { op: 'importItems', args: [[{ name: 'Imported tarp', total: 3, category: 'Shelter' }]], today }); assert(r.ok && r.added === 1 && r.state.items.some(i => i.name === 'Imported tarp')); ok('only admins can import items');
+  r = await admin('/api/op', { op: 'importItems', args: [[{ name: 'Imported dome', total: 2, units: [{ tag: 'A-1', serial: 'S', note: '' }, { tag: 'A-2' }] }]], today }); assert(r.ok && r.tracked === 2 && r.state.items.some(i => i.tracked && i.units[1].reg === 'A-1'));
+  r = await admin('/api/op', { op: 'importItems', args: [[{ name: 'Other', total: 1, units: [{ tag: 'a-1' }] }]], today }); assert(!r.ok && /already used/.test(r.error)); ok('imported assets keep unique asset IDs');
   r = await admin('/api/op', { op: 'replaceState', args: [{ items: [], bookings: [] }], today }); assert(r.ok && r.state.items.length === 0); ok('admin import/reset');
   // email digest settings (admin only; sending itself needs a Resend key, so only validation and the "not set up" path run here)
   r = await admin('/api/admin', { action: 'digestGet' }); assert(r.ok && r.cfg.enabled === false && r.emailReady === false); ok('digest: defaults');

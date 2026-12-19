@@ -22,7 +22,15 @@ Trailers and registered boats are one item each with their own registration, so 
 
 ## Asset Tiger
 
-Export your assets from Asset Tiger to Excel or CSV and upload the file. Hitch recognises the *Asset Tag ID* column, uses *Description* as the item name, and combines assets with the same name into one item with a quantity (asset tags are kept in the notes). The column names are a best guess: if something lands in the wrong place, fix it on the Columns step.
+Export your assets from Asset Tiger to Excel or CSV (the **Assets** list, all columns) and upload the file. Hitch recognises the *Asset Tag ID* column and uses *Description* as the item name. The export has one row per asset, so assets with the same description are **bundled into one item**, and (the default) **each asset is tracked individually** inside it:
+
+- The item becomes "track each one individually", numbered #1, #2, #3...
+- Each number keeps its **Asset Tag ID** as its label. Its **serial number** and **status** come across too.
+- The unit's QR label is made from the asset ID, so the labels stay right even if the numbering changes. If your gear already has Asset Tiger barcodes or tags, search the Items page for the ID (or scan it into the search box with a barcode scanner and press Enter) to open that exact one.
+- Asset IDs must be different from each other, across everything in Hitch. A repeated ID is flagged before you import, and an ID already used by another item stops that import.
+- Untick **Track each one individually** to import plain quantities instead (asset tags are then listed in the item's notes).
+
+The column names are a best guess: if something lands in the wrong place, fix it on the Columns step. Brand, model and vendor go into the item's notes (from the first asset in each bundle).
 
 ## Scouts Australia Group Assets Checklist (Form P8)
 
