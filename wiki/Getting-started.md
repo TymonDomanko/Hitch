@@ -11,7 +11,7 @@ The **demo site** is a pretend group you can sign into as an admin, leader or vi
 
 ## 1. Deploy
 1. Make a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and a free [GitHub account](https://github.com/signup) if you don't have them.
-2. Press the **Deploy to Cloudflare** button at the top of the [README](https://github.com/TymonDomanko/hitch#readme).
+2. Press the **Deploy to Cloudflare** button at the top of the [README](https://github.com/TymonDomanko/Hitch#readme).
 3. Sign in, connect GitHub when asked, and accept the defaults. Cloudflare copies the project into your GitHub, creates your database and publishes the site.
 4. When it finishes it shows your address, e.g. `https://hitch.<your-name>.workers.dev`. Bookmark it.
 
