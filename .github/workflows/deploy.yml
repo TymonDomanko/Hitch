@@ -20,6 +20,14 @@ jobs:
           npx wrangler dev --port 8787 > dev.log 2>&1 &
           for i in $(seq 1 60); do curl -s localhost:8787/api/me > /dev/null && break; sleep 1; done
           node test/api.e2e.js
+      - name: Concurrency test (parallel requests)
+        run: |
+          pkill -f wrangler || true
+          rm -rf .wrangler
+          npx wrangler d1 migrations apply hitch --local
+          npx wrangler dev --port 8787 > dev-conc.log 2>&1 &
+          for i in $(seq 1 60); do curl -s localhost:8787/api/me > /dev/null && break; sleep 1; done
+          node test/concurrency.e2e.js
       - name: Demo-mode API test
         run: |
           rm -rf .wrangler
