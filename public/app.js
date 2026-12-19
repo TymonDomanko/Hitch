@@ -151,12 +151,13 @@
     if (!me.email) setTimeout(needEmail, 0);
     const urgent = me.role === 'admin' ? al.filter(a => a.level !== 'info').length : al.filter(a => a.bookingId && a.level !== 'info' && (S.bookings.find(b => b.id === a.bookingId) || {}).createdBy === me.name).length;
     const tabs = [['dashboard', me.role === 'admin' ? 'Dashboard' : 'Home'], ['calendar', 'Calendar'], ['bookings', me.role === 'admin' ? 'Bookings' : 'All bookings'], ['items', 'Items'], ['teams', 'Patrols & Events'], ['maint', 'Maintenance'], ['reports', 'Reports'], ['settings', 'Settings']].filter(([k]) => me.role === 'admin' || !(k === 'reports' || (k === 'maint' && !(me.role === 'leader' && myAccess().maintenance)) || (k === 'teams' && me.role === 'viewer')));
-    if (!tabs.some(([k]) => k === view)) view = 'dashboard';
+    if (view === 'import' && !isAdmin()) view = 'settings';
+    if (!tabs.some(([k]) => k === view) && view !== 'import') view = 'dashboard';
     $('#nav').classList.toggle('open', menuOpen); $('#menubtn').style.visibility = ''; $('#quickadd').style.display = can() && S ? '' : 'none';
-    $('#menulabel').textContent = (tabs.find(([k]) => k === view) || ['', 'Menu'])[1].replace(/\d+$/, '');
-    $('#nav').innerHTML = tabs.map(([k, n]) => `<button data-act="nav" data-v="${k}" ${view === k ? 'aria-current="page"' : ''} class="${view === k ? 'on' : ''}">${n}${k === 'dashboard' && urgent ? `<span class="badge">${urgent}</span>` : ''}</button>`).join('') + '<button class="navout" data-act="logout">Sign out</button>';
+    $('#menulabel').textContent = (tabs.find(([k]) => k === (view === 'import' ? 'settings' : view)) || ['', 'Menu'])[1].replace(/\d+$/, '');
+    $('#nav').innerHTML = tabs.map(([k, n]) => `<button data-act="nav" data-v="${k}" ${(view === k || (view === 'import' && k === 'settings')) ? 'aria-current="page"' : ''} class="${(view === k || (view === 'import' && k === 'settings')) ? 'on' : ''}">${n}${k === 'dashboard' && urgent ? `<span class="badge">${urgent}</span>` : ''}</button>`).join('') + '<button class="navout" data-act="logout">Sign out</button>';
     const foldKey = view === 'settings';
-    $('#view').innerHTML = (demoMode ? `<div class="card" style="background:#eef6ff;border-color:#9cc3ee"><div class="row"><span class="sp small">🧪 <b>Demo</b>: example data that resets every night. Email, passwords and team changes are switched off.</span><button class="sm" data-act="tour">Take the tour</button></div></div>` : '') + ({ dashboard, calendar, bookings, items, teams, maint, settings, reports }[view])(al);
+    $('#view').innerHTML = (demoMode ? `<div class="card" style="background:#eef6ff;border-color:#9cc3ee"><div class="row"><span class="sp small">🧪 <b>Demo</b>: example data that resets every night. Email, passwords and team changes are switched off.</span><button class="sm" data-act="tour">Take the tour</button></div></div>` : '') + ({ dashboard, calendar, bookings, items, teams, maint, settings, reports, import: importView }[view])(al);
     if (view === 'settings') foldSections();
     tourHl();
     if (!tour && S && !localStorage.getItem('tour-done') && (demoMode || (isAdmin() && !S.items.length) || (!isAdmin() && S.items.length))) setTimeout(startTour, 400);
@@ -1154,6 +1155,116 @@
       if (cur && el.tagName !== 'H2') cur.appendChild(el);
     }
   }
+  /* ---------- import from a spreadsheet (Asset Tiger, Excel, CSV) ---------- */
+  const IMP = window.ScoutImport;
+  let imp = null;
+  const impNew = () => ({ step: 1, fileName: '', sheets: [], sheetIdx: 0, headerRow: 0, preset: 'generic', map: {}, noteCols: [], opts: { group: false, fixCase: true, us: false, lineValue: false }, rows: [], catMap: {}, locMap: {}, busy: false, result: null, err: '' });
+  const IMP_FIELDS = [['name', 'Item name *'], ['qty', 'Quantity'], ['category', 'Category'], ['location', 'Location'], ['code', 'Code / asset tag'], ['purchased', 'Purchase date'], ['value', 'Value (each)'], ['notes', 'Notes']];
+  const impGrid = () => (imp.sheets[imp.sheetIdx] || { rows: [] }).rows;
+  function impGuess() {
+    const g = impGrid(); let h = g.findIndex((r, i) => i < 15 && r.filter(c => String(c).trim()).length >= 2); if (h < 0) h = 0; imp.headerRow = h;
+    const heads = g[h] || []; imp.preset = IMP.detectPreset(heads); const m = IMP.guessMap(heads, imp.preset); imp.map = m.map; imp.noteCols = m.noteCols;
+    imp.opts.group = imp.preset === 'assettiger'; imp.opts.lineValue = imp.preset === 'scoutform';
+  }
+  function impRows() { imp.rows = IMP.buildRows(impGrid(), imp.headerRow, imp.map, imp.noteCols, imp.opts, S.items.map(i => i.name)); }
+  const impCat = r => (r.category in imp.catMap ? imp.catMap[r.category] : r.category), impLoc = r => (r.location in imp.locMap ? imp.locMap[r.location] : r.location);
+  function impPayload() {
+    const out = [], seen = new Set();
+    for (const r of imp.rows) {
+      if (!r.include || (r.dup && r.action === 'skip')) continue;
+      const k = r.name.trim().toLowerCase(); if (!k) return { error: 'An included row has no name.' };
+      if (!r.dup) { if (seen.has(k)) return { error: `"${r.name}" appears twice. Rename one or untick it.` }; seen.add(k); }
+      out.push({ name: r.name.trim(), total: r.qty, category: impCat(r), location: impLoc(r), code: r.code, purchased: r.purchased, value: r.value, notes: r.notes, mode: r.dup ? 'merge' : 'new' });
+    }
+    return { rows: out };
+  }
+  function importView() {
+    if (!imp) imp = impNew();
+    const back = `<div class="row"><h2 class="sp">Import items</h2><button data-act="impexit">← Back to Settings</button></div>`;
+    const steps = ['File', 'Columns', 'Clean up', 'Done'].map((n, i) => `<span class="${imp.step === i + 1 ? 'tag grn' : 'tag'}" style="margin-right:.3rem">${i + 1}. ${n}</span>`).join('');
+    const err = imp.err ? `<div class="alert danger"><div class="sp"><div class="t">${esc(imp.err)}</div></div></div>` : '';
+    if (imp.step === 1) return `${back}<div style="margin:.2rem 0 .7rem">${steps}</div>${err}
+      <div class="card"><p style="margin-top:0">Bring your gear list in from another system. It works with an <b>Asset Tiger</b> export, an <b>Excel (.xlsx)</b> file or a <b>CSV</b> file. You'll match the columns, tidy the data, and check everything before anything is added.</p>
+        <div class="row"><input type="file" id="impfile" accept=".csv,.txt,.xlsx,.xls"><button data-act="imptemplate" class="sm">⬇ Blank template (CSV)</button></div>
+        <p class="small muted">Tip: in Asset Tiger use <b>Export → Excel / CSV</b>. It lists every asset on its own row; the next steps can combine them into items with a quantity. A backup is saved automatically just before importing, and nothing already in Hitch is changed unless you choose "Add to existing".</p>${imp.busy ? '<div class="muted">Reading the file…</div>' : ''}</div>`;
+    if (imp.step === 2) {
+      const g = impGrid(), heads = g[imp.headerRow] || [], opts = '<option value="-1">(none)</option>' + heads.map((h, i) => `<option value="${i}">${esc(String(h || 'Column ' + (i + 1)).slice(0, 40))}</option>`).join('');
+      return `${back}<div style="margin:.2rem 0 .7rem">${steps}</div>${err}
+      <div class="card"><div class="small muted" style="margin-top:0">File: <b>${esc(imp.fileName)}</b>${imp.preset === 'assettiger' ? ' · looks like an <b>Asset Tiger</b> export' : imp.preset === 'scoutform' ? ' · looks like the <b>Scouts Group Assets Checklist</b> form (section headings became categories)' : ''}</div>
+        <div class="two">${imp.sheets.length > 1 ? `<div><label>Sheet</label><select data-imp="sheet">${imp.sheets.map((sh, i) => `<option value="${i}" ${i === imp.sheetIdx ? 'selected' : ''}>${esc(sh.name)} (${sh.rows.length} rows)</option>`).join('')}</select></div>` : ''}
+        <div><label>Headings are on row</label><input type="number" min="1" max="${Math.max(1, g.length)}" value="${imp.headerRow + 1}" data-imp="header"></div></div>
+        <div style="overflow:auto;margin:.5rem 0"><table class="pack"><tr>${heads.map(h => `<th>${esc(String(h).slice(0, 24))}</th>`).join('')}</tr>${g.slice(imp.headerRow + 1, imp.headerRow + 5).map(r => `<tr>${heads.map((_, i) => `<td class="small">${esc(String(r[i] == null ? '' : r[i]).slice(0, 30))}</td>`).join('')}</tr>`).join('')}</table></div>
+        <h3 style="margin-top:.6rem">Which column is which?</h3>
+        <div class="two">${IMP_FIELDS.map(([f, n]) => `<div><label>${n}</label><select data-imp="map" data-f="${f}">${opts.replace(`value="${imp.map[f]}"`, `value="${imp.map[f]}" selected`)}</select></div>`).join('')}</div>
+        <label style="margin-top:.6rem">Also add these columns to the notes</label>
+        <div>${heads.map((h, i) => String(h).trim() ? `<label style="display:inline-flex;gap:.3rem;align-items:center;margin:.1rem .6rem .1rem 0;color:inherit"><input type="checkbox" data-imp="notecol" data-i="${i}" ${imp.noteCols.includes(i) ? 'checked' : ''}> ${esc(String(h).slice(0, 24))}</label>` : '').join('')}</div>
+        <div class="row" style="margin-top:.8rem"><button data-act="impback">← Choose another file</button><span class="sp"></span><button class="pri" data-act="impnext" ${imp.map.name >= 0 ? '' : 'disabled'}>Tidy up →</button></div>
+        ${imp.map.name >= 0 ? '' : '<div class="small" style="color:var(--red)">Choose which column holds the item name.</div>'}</div>`;
+    }
+    if (imp.step === 3) {
+      const rows = imp.rows, inc = rows.filter(r => r.include && !(r.dup && r.action === 'skip')), cats = {}, locs = {};
+      rows.forEach(r => { if (r.category) cats[r.category] = (cats[r.category] || 0) + 1; if (r.location) locs[r.location] = (locs[r.location] || 0) + 1; });
+      const ren = (map, kind) => Object.keys(map).sort().map(v => `<div class="row" style="margin:.15rem 0"><span class="sp small">${esc(v)} <span class="muted">(${map[v]})</span></span><input data-imp="${kind}" data-v="${esc(v)}" value="${esc(kind === 'cat' ? (v in imp.catMap ? imp.catMap[v] : v) : (v in imp.locMap ? imp.locMap[v] : v))}" style="max-width:55%"></div>`).join('') || '<div class="small muted">None in the file.</div>';
+      const issues = rows.filter(r => r.issues.length || r.dup).length;
+      return `${back}<div style="margin:.2rem 0 .7rem">${steps}</div>${err}
+      <div class="card"><b>Clean-up options</b>
+        <label style="display:flex;gap:.5rem;align-items:flex-start;color:inherit"><input type="checkbox" data-imp="opt" data-k="group" ${imp.opts.group ? 'checked' : ''}> <span><b>Combine rows with the same name into one item</b> with a quantity<br><span class="small muted">For lists with one row per asset (like Asset Tiger). Asset tags are kept in the notes.</span></span></label>
+        <label style="display:flex;gap:.5rem;align-items:flex-start;color:inherit"><input type="checkbox" data-imp="opt" data-k="lineValue" ${imp.opts.lineValue ? 'checked' : ''}> <span>The value is for the whole line (divide by quantity to get the value of each one)</span></label>
+        <label style="display:flex;gap:.5rem;align-items:center;color:inherit"><input type="checkbox" data-imp="opt" data-k="fixCase" ${imp.opts.fixCase ? 'checked' : ''}> Fix ALL CAPS and all lowercase names, categories and locations</label>
+        <label style="display:flex;gap:.5rem;align-items:center;color:inherit"><input type="checkbox" data-imp="opt" data-k="us" ${imp.opts.us ? 'checked' : ''}> Dates in the file are month/day/year (US style). Otherwise day/month/year.</label></div>
+      <div class="two"><div class="card"><b>Categories</b><div class="small muted">Rename or merge: give two the same name to join them.</div>${ren(cats, 'cat')}</div>
+        <div class="card"><b>Locations</b><div class="small muted">Same idea.</div>${ren(locs, 'loc')}</div></div>
+      <div class="row" style="margin:.4rem 0"><h3 class="sp" style="margin:0">Check the items (${inc.length} will be imported${issues ? ', ' + issues + ' need a look' : ''})</h3><button class="sm" data-act="impall" data-v="1">Tick all</button><button class="sm" data-act="impall" data-v="0">Untick all</button></div>
+      <div style="overflow:auto"><table class="pack" style="min-width:680px"><tr><th></th><th>Name</th><th>Qty</th><th>Category</th><th>Location</th><th>Value</th><th>Notes</th></tr>
+      ${rows.map((r, i) => `<tr style="${r.include ? '' : 'opacity:.5'}"><td><input type="checkbox" data-imp="inc" data-i="${i}" ${r.include ? 'checked' : ''}></td>
+        <td><input data-imp="name" data-i="${i}" value="${esc(r.name)}" style="min-width:9rem">${r.dup ? `<div class="small"><span class="tag amb">Already in Hitch</span> <select data-imp="dup" data-i="${i}" class="sm"><option value="skip" ${r.action === 'skip' ? 'selected' : ''}>Skip it</option><option value="merge" ${r.action === 'merge' ? 'selected' : ''}>Add ${r.qty} to the existing ${esc(r.dup)}</option></select></div>` : ''}${r.issues.map(x => `<div class="small" style="color:var(--amb)">⚠ ${esc(x)}</div>`).join('')}</td>
+        <td><input type="number" min="1" data-imp="qty" data-i="${i}" value="${r.qty}" style="width:4.5rem"></td><td class="small">${esc(impCat(r))}</td><td class="small">${esc(impLoc(r))}</td><td class="small">${r.value ? '$' + esc(r.value) : ''}${r.purchased ? '<div class="muted">' + esc(r.purchased) + '</div>' : ''}</td><td class="small muted" style="max-width:14rem">${esc(r.notes.slice(0, 80))}${r.notes.length > 80 ? '…' : ''}${r.n > 1 ? `<div>${r.n} rows combined</div>` : ''}</td></tr>`).join('')}</table></div>
+      <div class="row" style="margin-top:.8rem"><button data-act="impprev">← Columns</button><span class="sp"></span><button class="pri" data-act="impgo" ${inc.length && !imp.busy ? '' : 'disabled'}>${imp.busy ? 'Importing…' : 'Import ' + inc.length + ' item' + (inc.length === 1 ? '' : 's')}</button></div>`;
+    }
+    const r = imp.result || {};
+    return `${back}<div style="margin:.2rem 0 .7rem">${steps}</div><div class="card"><h3 style="margin-top:0">✅ Imported</h3><p>${r.added || 0} new item${r.added === 1 ? '' : 's'} added${r.merged ? ` and ${r.merged} existing item${r.merged === 1 ? '' : 's'} topped up` : ''}.</p><p class="small muted">${demoMode ? '' : 'A backup of everything as it was is in Settings → Automatic backups if you need to roll back. '}Next you can open <b>Items</b> to fill in checklists, return states and numbering for the gear that needs them.</p>
+      <div class="row"><button class="pri" data-act="impitems">Go to Items</button><button data-act="impagain">Import another file</button></div></div>`;
+  }
+  async function impLoad(file) {
+    imp.err = ''; imp.busy = true; render();
+    try {
+      let sheets = await IMP.readFile(await file.arrayBuffer(), file.name);
+      sheets.forEach(sh => { const f = IMP.flattenForm(sh.rows); if (f) { sh.rows = f; sh.form = true; } });
+      sheets = sheets.filter(sh => sh.rows.some(r => r.some(c => String(c).trim()))); if (!sheets.length) throw new Error('That file looks empty.');
+      Object.assign(imp, { fileName: file.name, sheets, sheetIdx: 0, step: 2, catMap: {}, locMap: {} }); impGuess();
+    } catch (e) { imp.err = e.message || 'Could not read that file.'; }
+    imp.busy = false; render();
+  }
+  async function impRun() {
+    const p = impPayload(); if (p.error) { imp.err = p.error; return render(); }
+    imp.err = ''; imp.busy = true; render();
+    if (!demoMode) { const b = await api('/api/admin', { action: 'backupNow' }); if (!b.ok) { imp.err = 'Could not save a backup first: ' + b.error; imp.busy = false; return render(); } }
+    let added = 0, merged = 0;
+    for (let i = 0; i < p.rows.length; i += 60) {
+      const r = await call('importItems', p.rows.slice(i, i + 60));
+      if (!r.ok) { imp.err = (added || merged ? `Stopped part way (${added + merged} done before this). ` : '') + r.error; imp.busy = false; return render(); }
+      added += r.added; merged += r.merged;
+    }
+    imp.busy = false; imp.result = { added, merged }; imp.step = 4; render();
+  }
+  document.addEventListener('change', e => {
+    if (e.target.id === 'impfile' && e.target.files[0] && imp) { impLoad(e.target.files[0]); return; }
+    const el = e.target, k = el.dataset && el.dataset.imp; if (!k || !imp) return;
+    const i = parseInt(el.dataset.i, 10);
+    if (k === 'sheet') { imp.sheetIdx = parseInt(el.value, 10); impGuess(); }
+    else if (k === 'header') { imp.headerRow = Math.max(0, (parseInt(el.value, 10) || 1) - 1); const m = IMP.guessMap(impGrid()[imp.headerRow] || [], imp.preset); imp.map = m.map; imp.noteCols = m.noteCols; }
+    else if (k === 'map') imp.map[el.dataset.f] = parseInt(el.value, 10);
+    else if (k === 'notecol') { imp.noteCols = imp.noteCols.filter(x => x !== i); if (el.checked) imp.noteCols.push(i); }
+    else if (k === 'opt') { imp.opts[el.dataset.k] = el.checked; impRows(); }
+    else if (k === 'cat') imp.catMap[el.dataset.v] = el.value.trim();
+    else if (k === 'loc') imp.locMap[el.dataset.v] = el.value.trim();
+    else if (k === 'inc') imp.rows[i].include = el.checked;
+    else if (k === 'name') { imp.rows[i].name = el.value.trim(); const have = S.items.find(x => x.name.toLowerCase() === imp.rows[i].name.toLowerCase()); imp.rows[i].dup = have ? have.name : ''; if (have && !imp.rows[i].action) imp.rows[i].action = 'skip'; }
+    else if (k === 'qty') imp.rows[i].qty = Math.max(1, parseInt(el.value, 10) || 1);
+    else if (k === 'dup') imp.rows[i].action = el.value;
+    else return;
+    render();
+  });
   function settings() {
     const perm = 'Notification' in window ? Notification.permission : 'unsupported';
     if (isAdmin() && !admData) loadAdmin();
@@ -1184,6 +1295,7 @@
     ${isAdmin() ? digestCard() : ''}
     ${isAdmin() && !demoMode ? backupsCard() : ''}
     <h3>Data</h3><div class="card"><p class="small muted" style="margin-top:0">Shared by everyone in the group and saved on the server. Backups are a good habit.</p>
+      ${isAdmin() ? '<div class="row" style="margin-bottom:.5rem"><button class="pri" data-act="goimport">📥 Import items from a spreadsheet</button><span class="small muted">Asset Tiger, Excel or CSV</span></div>' : ''}
       <div class="row"><button data-act="export">⬇ Export backup (JSON)</button>${isAdmin() ? '<button data-act="import">⬆ Import backup</button>' : ''}<button data-act="csv">⬇ Items list (CSV)</button><button data-act="print">🖨 Print</button></div><input type="file" id="file" accept=".json" hidden></div>
     ${isAdmin() && demoMode ? '<div class="card"><div class="row"><span class="sp small muted">Put the demo back to the example data.</span><button class="dng" data-act="demoreset">Reset demo</button></div></div>' : ''}
     ${isAdmin() && !demoMode ? '<div class="card"><div class="row"><button data-act="demo">Load example data</button><span class="sp"></span><button class="dng" data-act="reset">Erase everything</button></div></div>' : ''}
@@ -1321,6 +1433,16 @@
     return: e => returnForm(e.id),
     sheet: () => sheetForm(),
     unitdetails: e => unitDetailsForm(e.item, parseInt(e.n, 10)),
+    goimport: () => { imp = impNew(); view = 'import'; render(); },
+    impexit: () => { view = 'settings'; render(); },
+    imptemplate: () => dl('hitch-import-template.csv', 'Name,Quantity,Category,Location,Code,Purchase date,Value each,Notes\nPatrol tent,8,Camping,Container 1,TNT,2022-03-01,189,Spare pegs in the lid\nGas bottle,14,Cooking,Kitchen cupboard,,2024-05-10,18.50,\n', 'text/csv'),
+    impback: () => { imp = impNew(); render(); },
+    impprev: () => { imp.step = 2; imp.err = ''; render(); },
+    impnext: () => { impRows(); imp.step = 3; imp.err = ''; render(); },
+    impall: e => { imp.rows.forEach(r => { r.include = e.v === '1' && !!r.name; }); render(); },
+    impgo: () => impRun(),
+    impitems: () => { imp = null; view = 'items'; render(); },
+    impagain: () => { imp = impNew(); render(); },
     regos: () => regoDialog(),
     regplus: e => { const inp = document.querySelector(`#dlg [name="r${e.k}"]`); if (!inp) return; const t = todayStr(), base = inp.value && inp.value >= t ? inp.value : t, x = L.parse(base); x.setFullYear(x.getFullYear() + 1); inp.value = L.toISO(x); },
     newkit: () => kitForm(), editkit: e => kitForm(e.id),

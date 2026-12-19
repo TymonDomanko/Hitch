@@ -2,7 +2,7 @@
   "name": "hitch",
   "private": true,
   "scripts": {
-    "test": "node test/logic.test.js",
+    "test": "node test/logic.test.js && node test/importer.test.js",
     "dev": "wrangler d1 migrations apply hitch --local && wrangler dev",
     "deploy": "wrangler deploy && wrangler d1 migrations apply DB --remote",
     "deploy:preview": "wrangler deploy --env preview && wrangler d1 migrations apply DB --remote --env preview",

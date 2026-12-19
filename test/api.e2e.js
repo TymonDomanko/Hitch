@@ -49,6 +49,8 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
   r = await admin('/api/admin', { action: 'invite', role: 'viewer' });
   assert((await viewer('/api/join', { code: r.code, name: 'Vic', email: 'vic@example.com', password: 'vics password' })).ok);
   assert((await leader('/api/admin', { action: 'list' })).status === 403); ok('leader cannot use admin API');
+  assert.strictEqual((await leader('/api/op', { op: 'importItems', args: [[{ name: 'Sneaky', total: 1 }]], today })).status, 403);
+  ok('leaders cannot import items');
   assert.strictEqual((await leader('/api/admin', { action: 'digestGet' })).status, 403); ok('digest settings are admin-only');
   // inventory ops
   r = await leader('/api/op', { op: 'saveItem', args: [{ name: 'Patrol tent', code: 'PT', total: 5 }], today }); assert(r.ok && r.state.items.length === 1);
@@ -133,6 +135,7 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
   for (let i = 0; i < 8; i++) await anon('/api/login', { name: 'Vic', password: 'wrong' + i });
   assert.strictEqual((await anon('/api/login', { name: 'Vic', password: 'vics password' })).status, 429); ok('lockout after repeated failures');
   // backup replace
+  r = await admin('/api/op', { op: 'importItems', args: [[{ name: 'Imported tarp', total: 3, category: 'Shelter' }]], today }); assert(r.ok && r.added === 1 && r.state.items.some(i => i.name === 'Imported tarp')); ok('only admins can import items');
   r = await admin('/api/op', { op: 'replaceState', args: [{ items: [], bookings: [] }], today }); assert(r.ok && r.state.items.length === 0); ok('admin import/reset');
   // email digest settings (admin only; sending itself needs a Resend key, so only validation and the "not set up" path run here)
   r = await admin('/api/admin', { action: 'digestGet' }); assert(r.ok && r.cfg.enabled === false && r.emailReady === false); ok('digest: defaults');
