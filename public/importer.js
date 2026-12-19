@@ -223,6 +223,8 @@
     purchased: ['purchase date', 'date purchased', 'date bought', 'bought', 'purchased', 'acquired', 'date acquired', 'date of purchase', 'date'],
     value: ['cost', 'purchase cost', 'unit cost', 'cost each', 'value', 'price', 'each', 'unit price', 'replacement value', 'cost price'],
     notes: ['notes', 'note', 'comments', 'comment', 'remarks', 'condition'],
+    serial: ['serial no', 'serial number', 'serial', 'serial num', 'vin'],
+    status: ['status'],
   };
   const ASSET_TIGER_FIRST = { name: ['description', 'asset name', 'name'] }; // Asset Tiger calls the item's name "Description"; one row per asset
   const EXTRA_NOTES = ['brand', 'make', 'model', 'serial no', 'serial number', 'serial', 'vin', 'rego', 'registration', 'assigned to', 'status', 'vendor', 'supplier', 'department', 'site', 'warranty expiration', 'condition'];
@@ -237,7 +239,7 @@
   function guessMap(headers, preset) {
     const h = headers.map(norm), used = new Set(), map = {};
     const find = list => { for (const a of list) { const i = h.findIndex((x, k) => x === a && !used.has(k)); if (i >= 0) return i; } return -1; };
-    for (const f of ['name', 'qty', 'code', 'category', 'location', 'purchased', 'value', 'notes']) {
+    for (const f of ['name', 'qty', 'code', 'category', 'location', 'purchased', 'value', 'notes', 'serial', 'status']) {
       const list = f === 'name' && preset === 'assettiger' ? ASSET_TIGER_FIRST.name : ALIASES[f];
       let i = find(list);
       if (i < 0) i = h.findIndex((x, k) => !used.has(k) && list.some(a => a.length > 3 && x.includes(a)));
@@ -261,7 +263,8 @@
       const v = normMoney(get(r, map.value)); if (opts.lineValue && v.value && q.value > 1) v.value = String(Math.round(Number(v.value) / q.value * 100) / 100); if (v.error) issues.push('Value not understood, left blank');
       const notes = [clean(get(r, map.notes))].filter(Boolean);
       (noteCols || []).forEach(c => { const x = clean(get(r, c)); if (x) notes.push((headers[c] || 'Column ' + (c + 1)) + ': ' + x); });
-      out.push({ src: ri + 1, name, qty: q.value, category: titleCase(get(r, map.category)), location: titleCase(get(r, map.location)), code: clean(get(r, map.code)), purchased: d.value, value: v.value, notes: notes.join('. '), issues, n: 1, tags: [] });
+      const unit = opts.units ? { tag: clean(get(r, map.code)).slice(0, 40), serial: clean(get(r, map.serial)).slice(0, 40), note: clean(get(r, map.status)).slice(0, 200) } : null;
+      out.push({ src: ri + 1, units: unit ? [unit] : null, name, qty: unit ? 1 : q.value, category: titleCase(get(r, map.category)), location: titleCase(get(r, map.location)), code: clean(get(r, map.code)), purchased: d.value, value: v.value, notes: notes.join('. '), issues, n: 1, tags: [] });
     }
     let rows = out;
     if (opts.group) { // one row per asset in the file: combine same names into one item with a quantity
@@ -270,12 +273,16 @@
         const k = r.name.toLowerCase(); if (!k) { rows.push(r); continue; }
         const g = by.get(k);
         if (!g) { r.tags = r.code ? [r.code] : []; by.set(k, r); rows.push(r); continue; }
-        g.qty += r.qty; g.n++; if (r.code) g.tags.push(r.code);
+        g.qty += r.qty; g.n++; if (r.code) g.tags.push(r.code); if (g.units && r.units) g.units.push(r.units[0]);
         if (!g.category) g.category = r.category; if (!g.location) g.location = r.location; if (!g.value) g.value = r.value;
         if (r.purchased && (!g.purchased || r.purchased < g.purchased)) g.purchased = r.purchased;
         r.issues.forEach(x => { if (!g.issues.includes(x)) g.issues.push(x); });
       }
-      rows.forEach(g => { if (g.n > 1) { g.code = ''; if (g.tags.length) g.notes = [g.notes, 'Asset tags: ' + g.tags.join(', ')].filter(Boolean).join('. '); } });
+      rows.forEach(g => { if (g.units) { g.code = ''; g.qty = g.units.length; } else if (g.n > 1) { g.code = ''; if (g.tags.length) g.notes = [g.notes, 'Asset tags: ' + g.tags.join(', ')].filter(Boolean).join('. '); } });
+    }
+    if (opts.units) { // asset IDs become each item's own label, so they must be different
+      const cnt = {}; rows.forEach(r => (r.units || []).forEach(u => { if (u.tag) cnt[u.tag.toLowerCase()] = (cnt[u.tag.toLowerCase()] || 0) + 1; }));
+      rows.forEach(r => { if (r.units && !opts.group) r.code = ''; const d = [...new Set((r.units || []).filter(u => u.tag && cnt[u.tag.toLowerCase()] > 1).map(u => u.tag))]; if (d.length) r.issues.push('Asset ID used more than once: ' + d.slice(0, 3).join(', ')); });
     }
     const have = new Map((existing || []).map(n => [String(n).toLowerCase(), n])), seen = new Set();
     rows.forEach(r => {

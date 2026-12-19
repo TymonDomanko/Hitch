@@ -867,27 +867,44 @@
   function importItems(s, rows, today) {
     if (!Array.isArray(rows) || !rows.length) return { ok: false, error: 'Nothing to import.' };
     if (rows.length > 200) return { ok: false, error: 'Import at most 200 items at a time.' };
-    const trial = clone(s); let added = 0, merged = 0;
+    const trial = clone(s); let added = 0, merged = 0, tracked = 0;
+    // Asset IDs (kept as each numbered unit's label) must be different across the whole inventory.
+    const tags = new Map(); trial.items.forEach(it => Object.keys(it.units || {}).forEach(n => { const t = String((it.units[n] || {}).reg || '').trim().toLowerCase(); if (t) tags.set(t, unitName(it, +n)); }));
+    const mkUnits = (it, list, from) => {
+      for (let k = 0; k < list.length; k++) {
+        const u = list[k] || {}, tag = String(u.tag || '').trim().slice(0, 40), low = tag.toLowerCase();
+        if (tag) { if (tags.has(low)) return `Asset ID ${tag} is already used by ${tags.get(low)}.`; tags.set(low, unitName(it, from + k + 1)); }
+        it.units = it.units || {}; it.units[from + k + 1] = { reg: tag, serial: String(u.serial || '').trim().slice(0, 40), note: String(u.note || '').trim().slice(0, 200), dates: {}, log: [] };
+      }
+      return '';
+    };
+    let unitTotal = 0;
     for (let i = 0; i < rows.length; i++) {
-      const r = rows[i] || {}, name = String(r.name || '').trim(), total = parseInt(r.total, 10);
+      const r = rows[i] || {}, name = String(r.name || '').trim(), list = Array.isArray(r.units) && r.units.length ? r.units : null, total = list ? list.length : parseInt(r.total, 10);
+      if (list) { unitTotal += list.length; if (unitTotal > 400 || list.length > 200) return { ok: false, error: 'Too many numbered items in one go.' }; }
       if (!name || !(total >= 1)) return { ok: false, error: `Row ${i + 1}: needs a name and a quantity of at least 1.` };
       const ex = trial.items.find(x => x.name.toLowerCase() === name.toLowerCase());
       if (r.mode === 'merge') {
         if (!ex) return { ok: false, error: `${name}: no existing item to add to.` };
         const bump = ex.kind && !ex.noRego ? 0 : total; if (!bump) return { ok: false, error: `${name}: a trailer or registered boat is one item each.` };
-        ex.total += bump; if (!ex.category && r.category) ex.category = String(r.category).trim(); if (!ex.location && r.location) ex.location = String(r.location).trim();
+        if (list && !ex.tracked) return { ok: false, error: `${name}: tick "Track each one individually" on that item first, or skip it.` };
+        if (ex.tracked && !list) return { ok: false, error: `${name}: it is tracked one by one, so each one needs its own row with an asset ID.` };
+        const from = ex.total; ex.total += bump;
+        if (list) { const e = mkUnits(ex, list, from); if (e) return { ok: false, error: `${name}: ${e}` }; tracked += list.length; }
+        if (!ex.category && r.category) ex.category = String(r.category).trim(); if (!ex.location && r.location) ex.location = String(r.location).trim();
         if ((ex.value == null) && r.value !== '' && r.value != null && !isNaN(Number(r.value))) ex.value = Number(r.value);
         if (!ex.purchased && /^\d{4}-\d\d-\d\d$/.test(r.purchased || '')) ex.purchased = r.purchased;
         merged++;
       } else {
-        const res = saveItem(trial, { name, total, category: r.category, location: r.location, code: r.code, purchased: r.purchased || '', value: r.value == null ? '' : r.value, notes: String(r.notes || '').slice(0, 1000) }, today);
+        const res = saveItem(trial, { name, total, category: r.category, location: r.location, code: list ? '' : r.code, purchased: r.purchased || '', value: r.value == null ? '' : r.value, notes: String(r.notes || '').slice(0, 1000), tracked: !!list }, today);
         if (!res.ok) return { ok: false, error: `${name}: ${res.error}` };
+        if (list) { const e = mkUnits(res.item, list, 0); if (e) return { ok: false, error: `${name}: ${e}` }; tracked += list.length; }
         added++;
       }
     }
-    log(trial, `Imported ${added} new item${added === 1 ? '' : 's'}` + (merged ? ` and added to ${merged} existing` : ''), today);
+    log(trial, `Imported ${added} new item${added === 1 ? '' : 's'}` + (merged ? ` and added to ${merged} existing` : '') + (tracked ? `, ${tracked} tracked one by one` : ''), today);
     Object.keys(s).forEach(k => delete s[k]); Object.assign(s, trial);
-    return { ok: true, added, merged };
+    return { ok: true, added, merged, tracked };
   }
   // Renew registrations in one go: entries = [{ itemId, n, date }] for numbered units that have a Rego expiry.
   function renewRegos(s, entries, today) {

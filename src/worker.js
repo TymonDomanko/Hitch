@@ -72,6 +72,15 @@ function checkCreds(name, pw) {
   if (pw.length > 200) return 'Password is too long.';
   return '';
 }
+// first-run setup: the INSERT only happens while there are no users at all, so two people setting up at once can't both become admin
+async function createFirstAdmin(env, name, pw, email) {
+  const salt = rand(16);
+  try {
+    const r = await env.DB.prepare('INSERT INTO users (name,salt,pw_hash,role,created,email) SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM users)')
+      .bind(name, salt, await hashPw(pw, salt), 'admin', Math.floor(Date.now() / 1000), email || '').run();
+    return r.meta.changes === 1 ? r.meta.last_row_id : null;
+  } catch (e) { return null; }
+}
 async function createUser(env, name, pw, role, email) {
   const salt = rand(16);
   try {
@@ -83,17 +92,18 @@ async function createUser(env, name, pw, role, email) {
 
 async function login(env, req, url, body) {
   const name = cleanName(body.name).toLowerCase(), now = Math.floor(Date.now() / 1000);
-  const att = await env.DB.prepare('SELECT fails,locked_until FROM attempts WHERE name=?').bind(name).first();
-  if (att && att.locked_until > now) return fail('Too many attempts. Try again in a few minutes.', 429);
+  // Count this attempt before checking the password (one atomic step), so a burst of parallel guesses can't all slip past the limit.
+  // Eight guesses are checked; after that the name is locked for 15 minutes.
+  const att = await env.DB.prepare(`INSERT INTO attempts (name,fails,locked_until) VALUES (?,1,0)
+    ON CONFLICT(name) DO UPDATE SET
+      fails = CASE WHEN locked_until>0 AND locked_until<=? THEN 1 ELSE fails+1 END,
+      locked_until = CASE WHEN locked_until>? THEN locked_until WHEN locked_until>0 THEN 0 WHEN fails+1>=8 THEN ?+900 ELSE 0 END
+    RETURNING fails, locked_until`).bind(name, now, now, now).first();
+  if (att.fails > 8 && att.locked_until > now) return fail('Too many attempts. Try again in a few minutes.', 429);
   const u = await env.DB.prepare('SELECT * FROM users WHERE name=?').bind(name).first();
   const dummy = '00'.repeat(16);
   const h = await hashPw(String(body.password || ''), u ? u.salt : dummy);
-  if (!u || !same(h, u.pw_hash)) {
-    const fails = (att ? att.fails : 0) + 1;
-    await env.DB.prepare('INSERT INTO attempts (name,fails,locked_until) VALUES (?,?,?) ON CONFLICT(name) DO UPDATE SET fails=?, locked_until=?')
-      .bind(name, fails, fails >= 8 ? now + 900 : 0, fails >= 8 ? 0 : fails, fails >= 8 ? now + 900 : 0).run();
-    return fail('Wrong name or password.', 401);
-  }
+  if (!u || !same(h, u.pw_hash)) return fail('Wrong name or password.', 401);
   await env.DB.prepare('DELETE FROM attempts WHERE name=?').bind(name).run();
   return json({ ok: true }, 200, { 'set-cookie': await newSession(env, u.id, url) });
 }
@@ -110,7 +120,8 @@ async function applyOp(env, user, op, args, today) {
     args = [args[0], u.name];
   }
   if (!/^\d{4}-\d\d-\d\d$/.test(today) || Math.abs(L.diffDays(L.toISO(new Date()), today)) > 2) return fail('Your device clock looks wrong.');
-  for (let attempt = 0; attempt < 6; attempt++) {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    if (attempt) await new Promise(res => setTimeout(res, Math.random() * 30 * attempt)); // a short random pause so people saving at the same moment don't keep colliding
     const row = await env.DB.prepare('SELECT json,version FROM state WHERE id=1').first();
     const state = JSON.parse(row.json);
     L.migrateBundles(state);
@@ -134,9 +145,10 @@ async function applyOp(env, user, op, args, today) {
     state.bookings = state.bookings.filter(b => !isOld(b)); delete state.trimmed;
     const out = JSON.stringify(state);
     if (out.length > (isDemo(env) ? DEMO_MAX_JSON : MAX_JSON)) return fail(isDemo(env) ? 'The demo is full. Use Reset demo in Settings.' : 'The inventory data is too large. Remove old items or history.');
+    // copy to the archive first: if that fails nothing has been removed from the live data yet (a retry just ignores rows already there)
+    if (toArchive.length) { try { await env.DB.batch(toArchive.map(([k, ref, day, d]) => env.DB.prepare('INSERT OR IGNORE INTO archive (kind,ref,day,data) VALUES (?,?,?,?)').bind(k, ref, day, JSON.stringify(d)))); } catch (e) { console.error('archive', e); return fail('Could not save that just now. Please try again.', 503); } }
     const r = await env.DB.prepare('UPDATE state SET json=?, version=version+1 WHERE id=1 AND version=?').bind(out, row.version).run();
     if (r.meta.changes === 1) {
-      if (toArchive.length) await env.DB.batch(toArchive.map(([k, ref, day, d]) => env.DB.prepare('INSERT OR IGNORE INTO archive (kind,ref,day,data) VALUES (?,?,?,?)').bind(k, ref, day, JSON.stringify(d)))).catch(e => console.error('archive', e));
       return json(Object.assign({}, res, { ok: true, version: row.version + 1, state }));
     }
   }
@@ -235,7 +247,7 @@ async function runDigest(env, force) {
   const d = L.digest(state, today, cfg.soon, await group(env));
   if (!force && !d.count) return { ok: true, skipped: 'nothing to report' };
   const r = await sendEmail(env, cfg.to, (force ? '[Test] ' : '') + d.subject, d.text, d.html);
-  if (r.ok && !force) { cfg.lastSent = today; await putDigest(env, cfg); }
+  if (r.ok && !force) await env.DB.prepare("UPDATE meta SET value=json_set(value,'$.lastSent',?) WHERE key='digest'").bind(today).run(); // only this field, so settings saved meanwhile aren't overwritten
   return Object.assign(r, { count: d.count });
 }
 
@@ -320,9 +332,11 @@ async function admin(env, user, body, url) {
       if (!b) return fail('No such backup.');
       const text = await gunzip(b.data), st = JSON.parse(text);
       if (!st || !Array.isArray(st.items) || !Array.isArray(st.bookings)) return fail('That backup is damaged.');
+      const base = (await env.DB.prepare('SELECT version FROM state WHERE id=1').first()).version;
       await takeBackup(env, 'restore', localToday((await getDigest(env)).tz));
       st.log = Array.isArray(st.log) ? st.log : []; st.log.unshift({ t: localToday((await getDigest(env)).tz), msg: 'Restored from a backup', who: user.name });
-      await env.DB.prepare('UPDATE state SET json=?, version=version+1 WHERE id=1').bind(JSON.stringify(st)).run();
+      const rr = await env.DB.prepare('UPDATE state SET json=?, version=version+1 WHERE id=1 AND version=?').bind(JSON.stringify(st), base).run();
+      if (rr.meta.changes !== 1) return fail('Someone changed the inventory while this was restoring, so nothing was restored. Try again.', 409);
       return json({ ok: true });
     }
     case 'invite': {
@@ -447,8 +461,8 @@ async function handle(req, env) {
     const name = cleanName(body.name), email = cleanEmail(body.email), err = checkCreds(name, body.password) || emailErr(email);
     if (err) return fail(err);
     const gname = cleanName(body.group).slice(0, 60) || 'Scout Group';
-    const uid = await createUser(env, name, body.password, 'admin', email);
-    if (!uid) return fail('Could not create the account.');
+    const uid = await createFirstAdmin(env, name, body.password, email);
+    if (!uid) return fail((await userCount(env)) > 0 ? 'Already set up.' : 'Could not create the account.', (await userCount(env)) > 0 ? 403 : 400);
     await env.DB.prepare("INSERT OR REPLACE INTO meta (key,value) VALUES ('group',?)").bind(gname).run();
     if (body.tz && validTz(String(body.tz))) await putDigest(env, Object.assign(await getDigest(env), { tz: String(body.tz) }));
     return json({ ok: true }, 200, { 'set-cookie': await newSession(env, uid, url) });
@@ -462,17 +476,13 @@ async function handle(req, env) {
     const h = await sha(String(body.code || '').trim().toLowerCase());
     const inv = await env.DB.prepare('SELECT * FROM invites WHERE code_hash=? AND expires>?').bind(h, Math.floor(Date.now() / 1000)).first();
     if (!inv) return fail('This invite link is invalid or has expired. Ask an admin for a new one.');
-    if (inv.multi) { // shared link: take a place first so two people can't squeeze past the cap
-      if (inv.role === 'admin') return fail('This invite link is invalid or has expired. Ask an admin for a new one.');
-      const t = await env.DB.prepare('UPDATE invites SET uses=uses+1 WHERE id=? AND uses<max_uses').bind(inv.id).run();
-      if (!t.meta.changes) return fail('This shared link has been used by as many people as it allows. Ask an admin for a new one.');
-      const uid = await createUser(env, name, body.password, inv.role, email);
-      if (!uid) { await env.DB.prepare('UPDATE invites SET uses=uses-1 WHERE id=?').bind(inv.id).run(); return fail('That name is already taken.'); }
-      return json({ ok: true }, 200, { 'set-cookie': await newSession(env, uid, url) });
-    }
+    if (inv.multi && inv.role === 'admin') return fail('This invite link is invalid or has expired. Ask an admin for a new one.');
+    // take a place on the invite first (one atomic step), so two people can't both use a single-use link or squeeze past a shared link's cap
+    const t = await env.DB.prepare('UPDATE invites SET uses=uses+1 WHERE id=? AND uses<MAX(max_uses,1)').bind(inv.id).run();
+    if (!t.meta.changes) return fail(inv.multi ? 'This shared link has been used by as many people as it allows. Ask an admin for a new one.' : 'This invite link is invalid or has expired. Ask an admin for a new one.');
     const uid = await createUser(env, name, body.password, inv.role, email);
-    if (!uid) return fail('That name is already taken.');
-    await env.DB.prepare('DELETE FROM invites WHERE id=?').bind(inv.id).run();
+    if (!uid) { await env.DB.prepare('UPDATE invites SET uses=uses-1 WHERE id=?').bind(inv.id).run(); return fail('That name is already taken.'); }
+    if (!inv.multi) await env.DB.prepare('DELETE FROM invites WHERE id=?').bind(inv.id).run();
     return json({ ok: true }, 200, { 'set-cookie': await newSession(env, uid, url) });
   }
 

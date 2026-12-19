@@ -733,4 +733,15 @@ t('editing an out booking cannot run past the rego of the unit it holds', () => 
   assert(L.editBooking(s, b.id, { end: '2026-12-10', driver: 'Jo' }, T).ok && cur().end === '2026-12-10');
   L.renewRegos(s, [{ itemId: tr.id, n: 1, date: '2027-12-10' }], T); assert(L.editBooking(s, b.id, { end: '2026-12-20', driver: 'Jo' }, T).ok);
 });
+t('importing numbered items keeps each asset ID, and IDs stay unique', () => {
+  const s = L.newState(), U = (tag, serial, note) => ({ tag, serial, note });
+  let r = L.importItems(s, [{ name: 'Dome tent', total: 99, category: 'Tents', units: [U('A-1', 'S1', 'ok'), U('A-2', '', 'Needs repair'), U('', '', '')] }], T); assert(r.ok && r.tracked === 3);
+  const it = s.items[0]; assert(it.tracked && it.total === 3 && !it.code && it.units[1].reg === 'A-1' && it.units[1].serial === 'S1' && it.units[2].note === 'Needs repair' && it.units[3].reg === '');
+  const snap = JSON.stringify(s);
+  assert(!L.importItems(s, [{ name: 'Stove', total: 1, units: [U('a-2')] }], T).ok); // clashes with an existing ID, any case
+  assert(!L.importItems(s, [{ name: 'Stove', total: 2, units: [U('Z-1'), U('z-1')] }], T).ok && JSON.stringify(s) === snap);
+  assert(L.importItems(s, [{ name: 'dome TENT', total: 1, mode: 'merge', units: [U('A-9')] }], T).ok && s.items[0].total === 4 && s.items[0].units[4].reg === 'A-9');
+  assert(!L.importItems(s, [{ name: 'Dome tent', total: 1, mode: 'merge' }], T).ok); // a tracked item needs its IDs
+  L.saveItem(s, { name: 'Rope', total: 2 }, T); assert(!L.importItems(s, [{ name: 'Rope', total: 1, mode: 'merge', units: [U('R-1')] }], T).ok);
+});
 console.log(n + ' tests passed');
