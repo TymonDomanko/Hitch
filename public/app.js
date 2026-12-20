@@ -1341,8 +1341,8 @@
   async function loadBackups() { const r = await api('/api/admin', { action: 'backupList' }); bkData = r.ok ? r.backups : []; if (view === 'settings') render(); }
   function backupsCard() {
     if (!bkData) { loadBackups(); return '<h3>Automatic backups</h3><div class="card muted small">Loading…</div>'; }
-    const kind = { auto: 'Nightly', manual: 'Manual', restore: 'Before a restore' };
-    return `<h3>Automatic backups</h3><div class="card"><p class="small muted" style="margin-top:0">A copy of all items, bookings and settings is saved every night (the last 30 are kept). People's accounts are not included. Returned bookings older than 2 years move to the Archive (Bookings page), so nothing is lost.</p>
+    const kind = { auto: 'Nightly', monthly: 'Monthly (kept a year)', manual: 'Manual', restore: 'Before a restore' };
+    return `<h3>Automatic backups</h3><div class="card"><p class="small muted" style="margin-top:0">A copy of all items, bookings and settings is saved every night (the last 30 are kept), plus one a month for a year. People's accounts are not included. Returned bookings older than 2 years move to the Archive (Bookings page), so nothing is lost.</p>
       ${bkData.map(b => `<div class="row" style="padding:.25rem 0;border-top:1px solid #eee"><span class="sp small"><b>${esc(b.taken)}</b> · ${kind[b.kind] || b.kind} · ${Math.max(1, Math.round(b.size / 1024))} KB</span><button class="sm" data-act="bkdl" data-id="${b.id}">Download</button><button class="sm dng" data-act="bkrestore" data-id="${b.id}">Restore</button></div>`).join('') || '<div class="small muted">No backups yet. The first one is taken tonight.</div>'}
       <div class="row" style="margin-top:.6rem"><button data-act="bknow">Back up now</button></div></div>`;
   }

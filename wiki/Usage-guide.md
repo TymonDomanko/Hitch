@@ -69,4 +69,4 @@ Each booking is one bar that runs across all of its days (and carries on into th
 ## Archive and automatic backups
 
 - **Archive:** returned or cancelled bookings older than 2 years, and activity-log entries beyond the newest 500, are never deleted. They move to the **Archive** tab on the Bookings page (Old bookings / Old activity), which you can search.
-- **Automatic backups (admins):** Settings → *Automatic backups*. A copy of all items, bookings and settings is saved every night; the last 30 are kept. You can **Back up now**, **Download** any copy, or **Restore** one (the current data is saved first as a "Before a restore" copy). People's accounts are not part of a backup.
+- **Automatic backups (admins):** Settings → *Automatic backups*. A copy of all items, bookings and settings is saved every night; the last 30 are kept, plus the first copy of each month for a year (12 kept). You can **Back up now**, **Download** any copy, or **Restore** one (the current data is saved first as a "Before a restore" copy). People's accounts are not part of a backup.
