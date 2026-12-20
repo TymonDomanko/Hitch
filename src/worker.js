@@ -159,7 +159,7 @@ async function applyOp(env, user, op, args, today) {
 /* ---------- automatic backups ---------- */
 async function gz(text) { return b64(new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer())); }
 async function gunzip(data) { const u = Uint8Array.from(atob(data), c => c.charCodeAt(0)); return await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text(); }
-const KEEP = { auto: 30, manual: 10, restore: 5 };
+const KEEP = { auto: 30, manual: 10, restore: 5, monthly: 12 }; // monthly: the first nightly copy of each month, kept for a year
 async function takeBackup(env, kind, today) {
   const row = await env.DB.prepare('SELECT json FROM state WHERE id=1').first();
   const data = await gz(row.json);
@@ -168,8 +168,9 @@ async function takeBackup(env, kind, today) {
 }
 async function runBackup(env) {
   const cfg = await getDigest(env), today = localToday(cfg.tz);
-  if (await env.DB.prepare("SELECT 1 FROM backups WHERE kind='auto' AND taken=?").bind(today).first()) return;
-  await takeBackup(env, 'auto', today);
+  if (!(await env.DB.prepare("SELECT 1 FROM backups WHERE kind='auto' AND taken=?").bind(today).first())) await takeBackup(env, 'auto', today);
+  // one copy a month is kept for a year, so there is always something to go back to beyond the last 30 nights
+  if (!(await env.DB.prepare("SELECT 1 FROM backups WHERE kind='monthly' AND taken LIKE ?").bind(today.slice(0, 7) + '-%').first())) await takeBackup(env, 'monthly', today);
 }
 
 /* ---------- email digest (daily cron; sent through Resend) ---------- */

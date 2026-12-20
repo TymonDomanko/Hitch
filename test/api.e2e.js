@@ -197,6 +197,13 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
     const id = r.backups[0].id;
     const g = await admin('/api/admin', { action: 'backupGet', id }); assert(g.ok && Array.isArray(g.state.items)); ok('admin can take, list and download a backup');
     assert((await viewer('/api/admin', { action: 'backupList' })).status === 403); ok('only admins can see backups');
+    // the nightly job (needs `wrangler dev --test-scheduled`): one nightly and one monthly copy, and running it again adds nothing
+    if (process.env.NO_SCHEDULED !== '1') {
+      const night = async () => { await fetch(BASE + '/__scheduled?cron=0+20+*+*+*'); await new Promise(res => setTimeout(res, 1500)); return (await admin('/api/admin', { action: 'backupList' })).backups; };
+      let bl = await night(); bl = await night();
+      assert.strictEqual(bl.filter(b => b.kind === 'auto').length, 1); assert.strictEqual(bl.filter(b => b.kind === 'monthly').length, 1);
+      assert.strictEqual(bl.find(b => b.kind === 'monthly').taken.slice(0, 7), bl.find(b => b.kind === 'auto').taken.slice(0, 7)); ok('nightly job keeps one nightly and one monthly backup');
+    }
     const n0 = g.state.items.length;
     r = await admin('/api/op', { op: 'saveItem', args: [{ name: 'Temp thing', code: 'TT', total: 1 }], today }); assert(r.ok && r.state.items.length === n0 + 1);
     r = await admin('/api/admin', { action: 'backupRestore', id }); assert(r.ok);
