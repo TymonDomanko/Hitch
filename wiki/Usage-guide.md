@@ -33,7 +33,11 @@ Month view of bookings and maintenance. Filter by **category** and by **item**; 
 **🏷 QR labels** (on an item or the Items tab) prints labels. Scanning on a phone (signed in) opens that unit: report a problem, check out for a waiting booking, return, or book it. Broken or already-out units are refused.
 
 ## Maintenance
-Items returned damaged go onto the maintenance list and out of service until marked fixed. Add **recurring tasks** (e.g. check pegs every 90 days); due dates appear on the calendar and in alerts.
+Items returned damaged, or reported with **Report a problem**, go onto the maintenance list. Each problem is either:
+- **Non-functional** (the default): out of service and not bookable until marked fixed.
+- **Functional**: needs maintenance but is still safe to use. It stays in stock and bookable, and shows on the maintenance list with an amber tag.
+
+You can flip an open problem between the two with **Mark functional / Mark non-functional** (maintenance list, item page or unit page). Add **recurring tasks** (e.g. check pegs every 90 days); due dates appear on the calendar and in alerts.
 
 ## Alerts
 Dashboard alerts cover: booked soon, due back, overdue, booked soon but previous borrower hasn't returned it, never collected, low stock (counting only *ready* units for items with states), not enough ready units for an upcoming booking (default 14/7 days, admin-settable), expiring registration or insurance, and maintenance due. Browser notifications are optional. The same things go into the email summary if email is [set up](Email-setup).
