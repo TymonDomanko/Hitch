@@ -45,6 +45,7 @@ Month view of bookings and maintenance. Filter by **category** and by **item**; 
 **Bookings → 📷 Scan** keeps the camera open so you can scan one label after another. It reads Hitch QR labels and ordinary barcodes that hold an asset ID (e.g. Asset Tiger tags). You can also type an ID, or use a USB or Bluetooth barcode scanner.
 - **Going out:** choose who is taking the gear, then scan. It lists what's still to scan, and refuses gear that isn't on their booking, is broken, or is already out.
 - **Coming back:** just scan. Hitch works out who had it. If it can't be sure, it asks.
+- **Look up:** scan one label to open that item's page, without leaving Hitch for the phone's camera app. **Items → 📷 Scan** goes straight there, and viewers can use it too.
 - **Continue** opens the usual check-out or return screen with everything filled in, so conditions, checklists and damage are still asked. Nothing is saved until you confirm there.
 - Items that aren't numbered have one label for all of them: scan it once and set the quantity on the next screen.
 - If you scan fewer tents than were booked, the whole booking still goes out. Scan the others later to record which they were.

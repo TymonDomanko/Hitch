@@ -900,7 +900,7 @@
   function items() {
     const t = todayStr(), qq = q.toLowerCase();
     const xs = S.items.filter(i => (!catf || (catf === '__none__' ? !i.category : i.category === catf)) && (!qq || (i.name + ' ' + i.code + ' ' + i.category + ' ' + i.location + ' ' + (i.tracked ? Object.keys(i.units || {}).map(n => (i.units[n] || {}).reg || '').join(' ') : '')).toLowerCase().includes(qq))).sort((a, b) => a.name.localeCompare(b.name));
-    return `<div class="row"><h2 class="sp">Items</h2>${can() && S.items.some(isReg) ? '<button data-act="regos">🚗 Update regos</button>' : ''}<button data-act="nav" data-v="stocktake">📋 Stocktake</button><button data-act="sheet">🖨 Print sheet</button><button data-act="allqr">🏷 QR labels</button><button class="pri" data-act="additem">+ Add item</button></div>
+    return `<div class="row"><h2 class="sp">Items</h2>${can() && S.items.some(isReg) ? '<button data-act="regos">🚗 Update regos</button>' : ''}<button data-act="scan" data-m="find">📷 Scan</button><button data-act="nav" data-v="stocktake">📋 Stocktake</button><button data-act="sheet">🖨 Print sheet</button><button data-act="allqr">🏷 QR labels</button><button class="pri" data-act="additem">+ Add item</button></div>
     ${kitsCard()}
     ${(() => { const v = L.totalValue(S); return v.total || S.items.some(i => typeof i.value === 'number') ? `<div class="small muted" style="margin:.2rem 0 .5rem">💲 Equipment value: <b>${money(v.total)}</b>${v.missing ? ` · ${v.missing} item${v.missing === 1 ? ' has' : 's have'} no value entered` : ''}</div>` : ''; })()}
     <div class="row" style="margin-bottom:.5rem"><input id="q" class="sp" placeholder="Search name, code, asset ID, category, location…" value="${esc(q)}">${categories().length ? `<select id="catf" style="width:auto;max-width:11rem"><option value="">All categories</option>${categories().map(c => `<option ${catf === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="__none__" ${catf === '__none__' ? 'selected' : ''}>(none)</option></select>` : ''}<select id="isort" style="width:auto" title="How to order the list"><option value="name" ${isort === 'name' ? 'selected' : ''}>Sort: Name</option><option value="id" ${isort === 'id' ? 'selected' : ''}>Sort: ID</option></select>${isort === 'id' ? `<label style="display:flex;gap:.3rem;align-items:center;margin:0;color:inherit;white-space:nowrap"><input type="checkbox" id="iper" ${iper ? 'checked' : ''}> One line per ID</label>` : ''}</div>
@@ -1105,10 +1105,10 @@
     if (f.length === 1) return { it: f[0][0], n: f[0][1] }; if (f.length) return { error: `${f.length} things have the ID ${id}.` };
     const m = /^(.+?)\s*#\s*(\d+)$/.exec(id), by = x => S.items.filter(i => (i.code || '').toLowerCase() === x || i.name.toLowerCase() === x), one = by(low), num = m ? by(m[1].toLowerCase()) : [];
     if (num.length === 1 && num[0].tracked && +m[2] >= 1 && +m[2] <= num[0].total) return { it: num[0], n: +m[2] };
-    if (one.length === 1) return one[0].tracked ? { error: `${one[0].name} is numbered. Scan the label on the exact one, or type ${one[0].code || one[0].name} #1.` } : { it: one[0], n: 0 };
+    if (one.length === 1) return one[0].tracked ? { it: one[0], error: `${one[0].name} is numbered. Scan the label on the exact one, or type ${one[0].code || one[0].name} #1.` } : { it: one[0], n: 0 };
     return { error: `Nothing in Hitch matches "${id.slice(0, 40)}".` };
   }
-  let scan = null, camStop = null; // scan = { mode: 'out' | 'in' | 'count', who, list: [{ it: id, n, b: bookingId, alt: [ids] }], loc }
+  let scan = null, camStop = null; // scan = { mode: 'out' | 'in' | 'count' | 'find', who, list: [{ it: id, n, b: bookingId, alt: [ids] }], loc }
   const stopCam = () => { if (camStop) camStop(); camStop = null; };
   document.addEventListener('close', e => { if (e.target.id === 'dlg') stopCam(); }, true);
   // Who gear can be handed to: each borrower and set of dates waiting, plus numbered gear already out whose numbers weren't all noted
@@ -1121,7 +1121,9 @@
   const scanned = (id, n) => scan.list.some(x => x.it === id && x.n === n);
   // Returns { ok, msg } and adds to the list when it fits.
   function scanAdd(text) {
-    const c = readCode(text); if (c.error) return { msg: c.error };
+    const c = readCode(text);
+    if (scan.mode === 'find' && c.it) { window.ScoutScan.beep(true); stopCam(); if (c.n) unitDialog(c.it.id, c.n); else itemDetail(c.it.id); return null; } // just open its page
+    if (c.error) return { msg: c.error };
     const { it, n } = c, name = n ? L.unitName(it, n) : it.name, t = todayStr();
     if (scan.mode === 'count') return countScan(it, n, name);
     if (scanned(it.id, n)) return { ok: true, dup: true, msg: `${name} is already on the list.` };
@@ -1159,16 +1161,18 @@
     if (mode === 'count') scan.loc = stk.loc;
     scan.list = scan.list.filter(x => S.bookings.some(b => b.id === x.b && b.status !== 'returned' && b.status !== 'cancelled'));
     const gs = mode === 'out' ? scanGroups() : [], t = todayStr();
-    if (mode === 'out' && !gs.length) return toast('Nothing is waiting to be collected.');
+    if (mode === 'out' && !gs.length) { // nothing to hand out: stay on the tab that is open, or start on one that is useful
+      if ($('#scanvid')) { scan = null; toast('Nothing is waiting to be collected.'); return scanDialog('in'); }
+      return scanDialog(S.bookings.some(b => b.status === 'out') ? 'in' : 'find'); }
     if (mode === 'out' && !gs.some(g => g.k === scan.who)) { scan.who = gs[0].k; scan.list = []; }
     dialog(`<h2>${mode === 'count' ? 'Scan to count' : 'Scan gear'}</h2>
-      ${mode === 'count' ? `<div class="small muted">${stk.loc ? `You are in <b>${esc(stk.loc)}</b>. Anything that belongs somewhere else is noted.` : 'Each scan is saved straight away.'}</div>` : `<div class="tabs"><button data-act="scanmode" data-m="out" class="${mode === 'out' ? 'on' : ''}">Going out</button><button data-act="scanmode" data-m="in" class="${mode === 'in' ? 'on' : ''}">Coming back</button></div>`}
+      ${mode === 'find' && !can() ? '' : mode === 'count' ? `<div class="small muted">${stk.loc ? `You are in <b>${esc(stk.loc)}</b>. Anything that belongs somewhere else is noted.` : 'Each scan is saved straight away.'}</div>` : `<div class="tabs"><button data-act="scanmode" data-m="out" class="${mode === 'out' ? 'on' : ''}">Going out</button><button data-act="scanmode" data-m="in" class="${mode === 'in' ? 'on' : ''}">Coming back</button><button data-act="scanmode" data-m="find" class="${mode === 'find' ? 'on' : ''}">Look up</button></div>`}
       ${mode === 'out' ? `<label>Who is taking it?</label><select id="scanwho">${gs.map(g => `<option value="${esc(g.k)}" ${g.k === scan.who ? 'selected' : ''}>${esc(g.who)}, ${fd(g.start)} → ${fd(g.end)}${g.start > t ? ' (starts later)' : ''}</option>`).join('')}</select>` : ''}
       <div class="scanbox"><video id="scanvid" playsinline muted></video><div id="scancam" class="small">Starting the camera…</div></div>
-      <div id="scanmsg" class="scanmsg" role="status">${scan.list.length ? '' : 'Point the camera at a label.'}</div>
+      <div id="scanmsg" class="scanmsg" role="status">${scan.list.length ? '' : mode === 'find' ? 'Point the camera at a label to open its page.' : 'Point the camera at a label.'}</div>
       <input id="scantext" placeholder="Or type an ID, or use a barcode scanner, then Enter" autocomplete="off" autocapitalize="off" aria-label="Type an ID">
       <div id="scanlist" style="max-height:30vh;overflow:auto"></div>
-      <div class="row" style="margin-top:.8rem"><button data-close>${mode === 'count' ? 'Done' : 'Close'}</button><span class="sp"></span>${mode === 'count' ? '' : '<button class="pri" data-act="scango" id="scango">Continue</button>'}</div>`);
+      <div class="row" style="margin-top:.8rem"><button data-close>${mode === 'count' ? 'Done' : 'Close'}</button><span class="sp"></span>${mode === 'count' || mode === 'find' ? '' : '<button class="pri" data-act="scango" id="scango">Continue</button>'}</div>`);
     drawScan(); stopCam();
     const say = m => { const x = $('#scancam'); if (x) { x.textContent = m; x.hidden = !m; } }, v = $('#scanvid');
     v.addEventListener('playing', () => say('')); window.ScoutScan.start(v, onScan, m => { say(m); }).then(stop => { if (v.isConnected && $('#dlg').open) camStop = stop; else stop(); });

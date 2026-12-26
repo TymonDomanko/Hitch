@@ -22,6 +22,10 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
   const nav = async v => { await p.click(`#nav [data-v=${v}]`); await p.waitForTimeout(150); };
   await login(p);
 
+  /* looking something up: one scan opens its page, inside the app */
+  await p.click('#nav [data-v=items]'); await p.click('#view [data-act=scan]');
+  await p.waitForFunction(() => { const h = document.querySelector('#dlg h2'); return h && /Dome tent #1/.test(h.textContent); }, null, { timeout: 15000 });
+  assert(await p.evaluate(() => !document.querySelector('#scanvid'))); ok('a scanned label opens that item inside the app'); await shot('scan-lookup'); await p.click('#dlg [data-close]'); await p.click('#nav [data-v=bookings]');
   /* scanning out: the camera reads the QR code, the rest is typed like a barcode scanner would */
   await op(p, 'createBookings', { lines: [{ itemId: dome.id, qty: 2 }, { itemId: ruck.id, qty: 2 }], start: today, end: await day(1), borrower: 'Test crew' });
   await p.reload(); await p.waitForSelector('#nav [data-v=items]'); await nav('bookings');
