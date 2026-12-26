@@ -11,11 +11,11 @@
 - Total equipment value shows on the Items tab; the items CSV includes purchase date and value.
 
 ## Booking
-- **Bookings → + Booking** for one item, **+ Mass booking** for many at once (all-or-nothing, with free stock shown per item).
+- **Bookings → + New booking** for one item, **Bulk ▾ → + Mass booking** for many at once (all-or-nothing, with free stock shown per item).
 - A booking is for a **patrol, an event, an event patrol, or someone else**. Create them on the fly or under **Patrols & Events**.
 - Over-booking is blocked, even if two leaders book at the same moment. Bookings are approved automatically when nothing overlaps.
 - Anyone can see bookings; only the **booker or an admin** can edit or cancel one. The booker is shown as "👤 Responsible" and gets overdue reminders. Press **hand over** to give it to another leader.
-- Changes close off once a booking is collected (editing a booking after the close date is locked).
+- Once a booking is collected, only its return date, purpose and driver can change.
 
 ### Repeat bookings
 On a new booking (or mass booking) set **Repeat** to every week, 2 weeks or 4 weeks, and the date the last one may start (up to a year ahead). Every date is checked and booked at once.
@@ -28,7 +28,7 @@ On a new booking (or mass booking) set **Repeat** to every week, 2 weeks or 4 we
 ## Check-out and return
 - **📷 Scan** (Bookings tab): keep the camera open and scan label after label, see [Scanning](#scanning-lots-of-gear).
 - **Check out now** on a booking form books and hands over in one step.
-- **Mass check-out** lists everything waiting to be collected, grouped by patrol, with tick-all. **Mass return** lists everything out: per line, how many come back, how many are damaged and why, and the state of each unit if the item has states. Each item's checklist is one click away.
+- **Bulk ▾ → Mass check-out** lists everything waiting to be collected, grouped by patrol, with tick-all. **Bulk ▾ → Mass return** lists everything out: per line, how many come back, how many are damaged and why, and the state of each unit if the item has states. Each item's checklist is one click away.
 - Both are all-or-nothing and name the item that stopped them.
 - Returning fewer than were taken leaves the rest out.
 
@@ -36,7 +36,7 @@ On a new booking (or mass booking) set **Repeat** to every week, 2 weeks or 4 we
 **Patrols & Events** shows members and what each currently has booked or out. **📅 Move return date** on an event moves everything still booked or out for it (checked against other bookings). **📋 Packing list** prints or copies a sheet with Packed and Back tick boxes.
 
 ## Calendar
-Month view of bookings and maintenance. Filter by **category** and by **item**; clicking a day lists that day's bookings under the same filters.
+Each booking is one bar that runs across all of its days (and carries on into the next week), named like **Scout hike - Booked**, **Scout hike - Checked out** or **Scout hike - Returned**. Everything booked for the same name and dates is one bar. Recurring maintenance and stocktakes show too. Filter by **category** and by **item**. Tap the bar to see the items in it, or tap a day to see everything on that day. **Add to my calendar** creates a [calendar feed](Calendar-feed) for your own phone calendar, pre-set to the category you are viewing.
 
 ## QR codes
 **🏷 QR labels** (on an item or the Items tab) prints labels. Scanning on a phone (signed in) opens that unit: report a problem, check out for a waiting booking, return, or book it. Broken or already-out units are refused.
@@ -82,12 +82,13 @@ Dashboard alerts cover: booked soon, due back, overdue, booked soon but previous
 ## Admin tasks (Settings)
 - **Team**: invite links, shared links, roles, passwords, emails, remove people.
 - **Email summary** and overdue reminders; **Ready-stock warnings**; **Expiry warnings** (default 60 and 30 days); **Camera scanning** (who can use it).
+- **Teams**: put leaders together so they see each other's bookings.
 - **Backup / restore** JSON and CSV export; the **activity log** records who did what.
 - Everyone can change their own email under Settings → Change email (required on every account).
 
 ## What each role sees
 - **Admins** get the full Dashboard: everything that needs action across the group, in groups of five with "Show all".
-- **Leaders** get a **Home** page with just their own bookings and anything wrong with them. Maintenance is hidden.
+- **Leaders** get a **Home** page with just their own bookings and anything wrong with them. Maintenance is hidden unless they're in a **team** that has it (Settings → Teams). People in the same team also see each other's bookings here.
 - **Viewers** get a read-only Home listing what is booked in the next two weeks.
 
 On a phone the menu sits along the bottom of the screen, and the calendar shows coloured bars (tap a day for details).
@@ -103,9 +104,6 @@ Open any numbered unit (a tent, trailer or boat) to see its **History**: every b
 
 ## First-time tour
 Every new user gets a short tour on their first visit, showing only what their role can do. Retake it from Settings.
-
-## Calendar
-Each booking is one bar that runs across all of its days (and carries on into the next week), named like **Scout hike - Booked**, **Scout hike - Checked out** or **Scout hike - Returned**. Everything booked for the same name and dates is one bar. Tap the bar to see the items in it, or tap a day to see everything on that day. **Add to my calendar** creates a [calendar feed](Calendar-feed) for your own phone calendar, pre-set to the category you are viewing.
 
 ## Archive and automatic backups
 

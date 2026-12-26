@@ -841,4 +841,34 @@ t('stocktake: blocks new bookings, counts, finds what is missing', () => {
   assert.strictEqual(s.stocktakes[0].summary.lines.length, 2); assert(!s.stocktakes[0].counts); assert(!c([{ itemId: rope.id, qty: 1 }]).ok);
   assert(book(pot, 1, D(11), D(11)).ok); // finished early: bookings open again
 });
+// Faults found in the December 2026 review
+t('moving an event\'s return date counts all its bookings together', () => {
+  const s = L.newState(), tent = L.saveItem(s, { name: 'Tent', total: 6 }, T).item, D = k => L.addDays(T, k);
+  const e = L.saveEvent(s, { name: 'Camp', start: D(1), end: D(2) }, T).id, a = L.saveEventPatrol(s, { eventId: e, name: 'A' }, T).id, b = L.saveEventPatrol(s, { eventId: e, name: 'B' }, T).id;
+  for (const [ep, q] of [[a, 2], [b, 3]]) assert(L.createBooking(s, { itemId: tent.id, qty: q, start: D(1), end: D(2), assign: { type: 'eventPatrol', eventId: e, epId: ep } }, T).ok);
+  assert(L.createBooking(s, { itemId: tent.id, qty: 2, start: D(5), end: D(6), borrower: 'Cubs' }, T).ok);
+  const r = L.moveEventReturn(s, e, D(5), T); assert(!r.ok && /not enough Tent/.test(r.error)); // 2 + 3 + 2 is more than 6
+  assert(s.bookings.every(x => x.borrower === 'Cubs' || x.end === D(2))); assert(L.moveEventReturn(s, e, D(4), T).ok);
+});
+t('an event can\'t be moved past the rego of a trailer it has out', () => {
+  const s = L.newState(), D = k => L.addDays(T, k), tr = L.saveItem(s, { name: 'Trailer', kind: 'trailer', total: 1 }, T).item; assert(L.renewRegos(s, [{ itemId: tr.id, n: 1, date: D(5) }], T).ok);
+  const e = L.saveEvent(s, { name: 'Camp', start: T, end: D(2) }, T).id, b = L.createBooking(s, { itemId: tr.id, qty: 1, start: T, end: D(2), driver: 'Sam', assign: { type: 'event', eventId: e } }, T);
+  assert(b.ok && L.scanCheckOut(s, b.booking.id, 1, null, T).ok); assert(!L.moveEventReturn(s, e, D(8), T).ok); assert(L.moveEventReturn(s, e, D(4), T).ok);
+});
+t('editing a half-collected booking can\'t end the collected part before it starts', () => {
+  const s = L.newState(), D = k => L.addDays(T, k), gas = L.saveItem(s, { name: 'Gas', total: 4 }, T).item, bbq = L.saveItem(s, { name: 'BBQ', total: 2, needs: [{ itemId: gas.id, per: 1 }] }, T).item;
+  assert(L.createBooking(s, { itemId: bbq.id, qty: 1, start: D(4), end: D(6), borrower: 'Cubs' }, T).ok); const of = i => s.bookings.find(b => b.itemId === i.id);
+  assert(L.checkOut(s, of(gas).id, null, T).ok); const r = L.editBooking(s, of(bbq).id, { start: D(1), end: D(2), qty: 1, borrower: 'Cubs' }, T);
+  assert(!r.ok && /already collected/.test(r.error)); assert.strictEqual(of(gas).end, D(6));
+});
+t('the quantity owned can\'t drop below what is out', () => {
+  const s = L.newState(), pot = L.saveItem(s, { name: 'Pot', total: 6 }, T).item, tent = L.saveItem(s, { name: 'Tent', total: 6, tracked: 'on' }, T).item;
+  const out = (i, q) => { const b = L.createBooking(s, { itemId: i.id, qty: q, start: T, end: T, borrower: 'Cubs' }, T).booking; return b; };
+  L.checkOut(s, out(pot, 4).id, null, T); assert(/4 .*out/.test(L.saveItem(s, { id: pot.id, name: 'Pot', total: 3 }, T).error)); assert(L.saveItem(s, { id: pot.id, name: 'Pot', total: 4 }, T).ok);
+  L.scanCheckOut(s, out(tent, 1).id, 5, null, T); assert(/#5/.test(L.saveItem(s, { id: tent.id, name: 'Tent', total: 3, tracked: 'on' }, T).error)); assert(L.saveItem(s, { id: tent.id, name: 'Tent', total: 5, tracked: 'on' }, T).ok);
+});
+t('calendar feed: a semicolon in a name is escaped', () => {
+  const s = L.newState(), pot = L.saveItem(s, { name: 'Pot', total: 6 }, T).item; L.createBooking(s, { itemId: pot.id, qty: 1, start: T, end: T, borrower: 'Cubs; Owls, A' }, T);
+  assert(L.icalFeed(s, { today: T }).includes('SUMMARY:Cubs\\; Owls\\, A - Booked'));
+});
 console.log(n + ' tests passed');

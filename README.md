@@ -32,14 +32,14 @@ Everything else is on the **[wiki](https://github.com/TymonDomanko/hitch/wiki)**
 - [Usage guide](https://github.com/TymonDomanko/hitch/wiki/Usage-guide) and [Feature reference](https://github.com/TymonDomanko/hitch/wiki/Feature-reference): every feature.
 - [Email setup](https://github.com/TymonDomanko/hitch/wiki/Email-setup): the daily summary and reminders through Google Workspace or Resend.
 - [Custom domain](https://github.com/TymonDomanko/hitch/wiki/Custom-domain): use your own web address.
-- [Trailers and boats](https://github.com/TymonDomanko/hitch/wiki/Trailers-and-boats), [Updates](https://github.com/TymonDomanko/hitch/wiki/Updates) and [Troubleshooting](https://github.com/TymonDomanko/hitch/wiki/Troubleshooting).
+- [Trailers and boats](https://github.com/TymonDomanko/hitch/wiki/Trailers-and-boats), [Importing items](https://github.com/TymonDomanko/hitch/wiki/Importing-items), [Calendar feed](https://github.com/TymonDomanko/hitch/wiki/Calendar-feed), [Updates](https://github.com/TymonDomanko/hitch/wiki/Updates) and [Troubleshooting](https://github.com/TymonDomanko/hitch/wiki/Troubleshooting).
 
 ## Staying up to date
 A group's copy updates itself every night from the released version, and keeps its own settings and data. See the [Updates](https://github.com/TymonDomanko/hitch/wiki/Updates) page for how it works and how to turn it off.
 
 ## For developers
 - `public/` is the site (plain JavaScript, no build step), `src/worker.js` is the API, and `public/logic.js` holds the shared logic. The inventory is stored as one JSON document in Cloudflare D1.
-- Run locally: `npm install`, then `npm run dev` (http://localhost:8787). Tests: `npm test`, `node test/api.e2e.js` (needs a fresh `npm run dev`), and `node test/demo.e2e.js` (needs `npm run dev:demo`, port 8788). `node test/ui.e2e.js` clicks through the main screens in a browser, on a fresh demo; it needs Playwright and ffmpeg and isn't part of CI.
+- Run locally: `npm install`, then `npm run dev` (http://localhost:8787). Tests: `npm test`, plus four that need a running server, listed under [Setup](https://github.com/TymonDomanko/hitch/wiki/Setup#running-locally).
 - The **demo** is a second deployment of the same code in demo mode (`wrangler.toml` → `[env.demo]`, `npm run deploy:demo`): sample data reset nightly and risky actions locked.
-- **Branches:** `main` is the released version, which the live site, the demo and every copy follow. Work happens on `develop`; release by opening a pull request from `develop` into `main`. Pushes to `main` deploy, and the `wiki/` folder is published to the wiki.
+- **Branches:** `main` is the released version, which the live site, the demo and every copy follow. Work happens on `develop`; release by opening a pull request from `develop` into `main`. Pushes to `develop` publish a preview site; pushes to `main` deploy, and the `wiki/` folder is published to the wiki.
 - Released under the [MIT licence](LICENSE).

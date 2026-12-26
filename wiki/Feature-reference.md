@@ -6,12 +6,12 @@ Detailed notes on individual features, kept from the project's original document
 Bookings can be assigned to **a patrol**, **an event**, **a patrol at an event** (event patrol) or **someone else**. Pick one in the booking form – or create it right there. A new event patrol (or patrol) asks for its members the first time; after that you just pick it. Manage them under **Patrols & Events**, where each shows its members and what it currently has booked or out. Renaming a patrol/event updates its bookings; one can't be deleted while it has items booked or out.
 
 ## Mass booking
-**Bookings → + Mass booking** (also on each patrol/event under Patrols & Events) books many items at once for the same people and dates: pick who it's for, the dates, then enter a quantity next to each item. Free stock for the chosen dates is shown per item. It's all-or-nothing – if any item isn't available, nothing is booked and you're told which one.
+**Bookings → Bulk ▾ → + Mass booking** (also on each patrol/event under Patrols & Events) books many items at once for the same people and dates: pick who it's for, the dates, then enter a quantity next to each item. Free stock for the chosen dates is shown per item. It's all-or-nothing – if any item isn't available, nothing is booked and you're told which one.
 
 ## Check out now, mass check-out, mass return
 - **Check out now** – tick it on the booking or mass-booking form to book *and* hand over in one step (only for bookings starting today or earlier).
-- **Mass check-out** (Bookings tab) – everything waiting to be collected, grouped by patrol/person with a tick-all per group; items starting today are pre-ticked.
-- **Mass return** (Bookings tab) – everything currently out, grouped the same way. Per line: how many are coming back (fewer leaves the rest out) and how many are damaged plus what's wrong, which goes onto the maintenance list. Each item's return checklist is one click away.
+- **Mass check-out** (Bookings tab, Bulk ▾) – everything waiting to be collected, grouped by patrol/person with a tick-all per group; items starting today are pre-ticked.
+- **Mass return** (Bookings tab, Bulk ▾) – everything currently out, grouped the same way. Per line: how many are coming back (fewer leaves the rest out) and how many are damaged plus what's wrong, which goes onto the maintenance list. Each item's return checklist is one click away.
 - Both are all-or-nothing: if any line can't be done, nothing changes and the message names the item.
 
 ## Moving an event's return date
@@ -39,26 +39,7 @@ Check-out and return are still done per booking (use mass check-out / mass retur
 ## Email summary (overdue, short stock, coming up)
 Settings → **Email summary** (admins). A daily check runs around 6–7am Sydney time and emails the people you list **only on days when there's something to report**: overdue returns, bookings never collected, shortfalls, things due back or starting soon, and maintenance. Choose every day, weekdays, or Mondays only, the "coming up" window, and your time zone. **Send a test now** emails the current summary straight away.
 
-Mail is sent through **Google (Gmail)** if its three secrets are set, otherwise through **Resend**, otherwise it isn't sent. The summary can go to a Google Group address (see the note about group posting below).
-
-### Sending through Google Workspace (recommended if you use Google)
-Use a dedicated Workspace mailbox such as `hitch@yourgroup.org.au` as the sender. You need Workspace admin access once:
-1. Open [Google Cloud Console](https://console.cloud.google.com/), sign in with a Workspace account, and create a project (e.g. "Hitch").
-2. **APIs & Services → Library** → enable the **Gmail API**.
-3. **APIs & Services → OAuth consent screen** → choose **Internal** (only possible with Workspace; it stops the refresh token expiring after 7 days) → fill in the app name and your email → on **Scopes** add `https://www.googleapis.com/auth/gmail.send`.
-4. **Credentials → Create credentials → OAuth client ID** → type **Web application** → under *Authorized redirect URIs* add `https://developers.google.com/oauthplayground` → create it and copy the **client ID** and **client secret**.
-5. Go to [OAuth 2.0 Playground](https://developers.google.com/oauthplayground), click the ⚙ settings icon, tick **Use your own OAuth credentials** and paste the client ID and secret. In the left list type the scope `https://www.googleapis.com/auth/gmail.send` into the box, click **Authorize APIs**, and sign in **as the sending mailbox** (`inventory@…`). Click **Exchange authorization code for tokens** and copy the **Refresh token**.
-6. In Cloudflare: your worker → **Settings → Variables and Secrets** → add three secrets: `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`.
-7. Optional: add a variable `DIGEST_FROM` like `Hitch <hitch@yourgroup.org.au>`. It must be that mailbox or one of its aliases; leave it out to use the mailbox's own name.
-8. In Settings → Email summary press **Send a test now**.
-
-**Sending to a Google Group:** type the group address (e.g. `leaders@yourgroup.org.au`) into "Send to". In the group's settings (Google Groups → Group settings → Who can post) allow the sender: either "Anyone in the organization" or add the sending mailbox as a member of the group. Otherwise the group may bounce or hold the message.
-
-### Sending through Resend instead
-[Resend](https://resend.com) has a free tier that is plenty:
-1. Create a Resend account and an **API key**.
-2. In Cloudflare: your worker → **Settings → Variables and Secrets** → add a secret `RESEND_API_KEY`.
-3. To email anyone other than your own Resend login you must verify a domain in Resend, then also add a variable `DIGEST_FROM`, e.g. `Hitch <hitch@yourgroup.org.au>`. Without it, mail comes from Resend's test address and only reaches the account owner.
+Mail is sent through **Google (Gmail)** if its three secrets are set, otherwise through **Resend**, otherwise it isn't sent. The summary can go to a Google Group address. [Email setup](Email-setup) has the steps for both.
 
 The schedule is the `[triggers]` section of `wrangler.toml` (`0 20 * * *` = 20:00 UTC daily); each deploy keeps it in place. Email addresses live in the database, are visible to admins only, and are never sent to browsers of other roles.
 
@@ -71,9 +52,10 @@ The app now says why, instead of showing a plain sign-in: *the database is not c
 ## QR codes and numbered units (e.g. 10 bell tents)
 Tick **Track each one individually** on an item (item form). It stays one item – "Bell tent, 10 owned" – but each one is numbered **#1 … #10** with its own page and QR code.
 - **Print labels:** open the item → **🏷 QR labels** → **Print** (or **Items → 🏷 QR labels** for everything). Stick each label on its tent. Items that aren't numbered get one QR code for the whole item.
-- **Scan on a phone:** it opens that tent's page (you must be signed in; if not, sign in and it opens straight after). The first button is **🔧 Report a problem** – it goes on the maintenance list as "Bell tent #3" and takes just that tent out of service until it's marked fixed.
+- **Scan on a phone:** it opens that tent's page (you must be signed in; if not, sign in and it opens straight after). The first button is **🔧 Report a problem** – it goes on the maintenance list as "Bell tent #3" and takes just that tent out of service until it's marked fixed (or leave it in use by choosing **functional**).
 - **If it's booked:** the same page offers **Check out for <group>** for any booking of that item that's waiting (or **Add to their checkout** once they've started collecting), and **Return** if that tent is out. A booking for 3 tents is checked out on the first scan; scan the other two to record which ones they took. A tent that's broken or already out with someone else is refused.
 - If it isn't booked, the page offers **+ Book it**.
+- To scan many in a row without leaving Hitch, use **📷 Scan**: see [Scanning lots of gear](Usage-guide#scanning-lots-of-gear).
 - Mass returns and normal returns still work by quantity; scanning is optional extra detail.
 Labels print as a grid; the QR codes are made in the browser (no internet needed) and contain only the web address and the item/number.
 
@@ -98,7 +80,7 @@ Bookings that bring other items along (BBQ → gas bottle) ask for the companion
 ## Low stock with states, and overdue reminders
 
 - **Low stock:** for an item with states, the "warn me when fewer than this many" level counts only units that are ready to go straight out. Three Full bottles and ten Empty still triggers the alert if your minimum is four.
-- **Overdue reminders:** under Settings → Email summary, "Also email when something is overdue" sends the summary recipients a note as soon as a return is late, then repeats every N days (default 2) until it's back. It runs on the daily schedule regardless of the summary's frequency and needs the same Resend setup. Reminders go to the summary addresses, not to the borrower, since borrowers are patrols or events rather than people with email addresses.
+- **Overdue reminders:** under Settings → Email summary, "Also email when something is overdue" sends the summary recipients a note as soon as a return is late, then repeats every N days (default 2) until it's back. It runs on the daily schedule regardless of the summary's frequency and uses the same [email setup](Email-setup). The person responsible for the booking also gets their own reminder. The borrower doesn't, since borrowers are patrols or events rather than people with email addresses.
 
 ## Not enough ready for an upcoming booking
 
@@ -116,9 +98,9 @@ Settings → Team has two kinds of invite. The normal link is for one person and
 
 ## Email addresses on accounts
 
-Every account now has an email address. It's required when setting up the group and when joining from an invite link. Accounts made before this are asked for one the next time they open the app (the box can't be dismissed, and the server refuses changes until it's filled in). People can change theirs under Settings → Change email, and admins can set or change anyone's in the team list. Addresses are unique. Adds migration `0003_user_email.sql`, applied by `npm run deploy`.
+Every account has an email address. It's required when setting up the group and when joining from an invite link. Accounts made before this are asked for one the next time they open the app (the box can't be dismissed, and the server refuses changes until it's filled in). People can change theirs under Settings → Change email, and admins can set or change anyone's in the team list. Addresses are unique. Adds migration `0003_user_email.sql`, applied by `npm run deploy`.
 
-**Overdue emails to the booker:** with "Also email when something is overdue" on, the person who made a late booking now gets their own reminder for the items they booked (as well as the summary addresses), repeating every N days until it's back.
+**Overdue emails to the booker:** with "Also email when something is overdue" on, the person responsible for a late booking gets their own reminder for the items they booked (as well as the summary addresses), repeating every N days until it's back.
 
 ## Who is responsible
 
@@ -134,18 +116,7 @@ Each item can have a **purchase date** and the **value of each one** in dollars 
 
 ## Trailers and boats
 
-Set each one up as a **numbered item** so every trailer and boat has its own page, QR code, history and problems:
-1. **Items → + Add item**, e.g. "Boat trailer", quantity 8, tick **Track each one individually**.
-2. **Dated requirements for each one**: type e.g. `Registration, Insurance, Roadworthy`. Each numbered unit then gets its own date for each of these.
-3. Tick **Needs a named driver / skipper**. Every booking of the item must then say who is driving or skippering (it's recorded on the booking and shown on the booking card and in overdue emails). Boats that bring a trailer along with them ("also book") pass the same name to the trailer.
-4. Open a unit (e.g. "Boat trailer #3") → **✎ Details & dates** to enter its registration/ID, serial number and each date. Do this for every unit; units with no date set aren't blocked.
-5. Optionally add a pre-trip checklist, a service task, a purchase date and value, and "also book" links (a boat → its trailer and safety gear).
-
-**What happens with the dates:**
-- A unit whose date runs out **before a booking ends** can't be booked for it. The number "available" simply drops, so with 8 trailers and 2 expired, at most 6 can be booked. Renew it under Details & dates and it's back.
-- Scanning an expired unit's QR code to check it out is refused with the reason.
-- Alerts appear on the dashboard and in the email summary: a heads-up 60 days out, a warning at 30, urgent in the last 7 and when expired. Admins can change the 60 and 30 in Settings → Expiry warnings.
-- Bookings already made before a date runs out are left alone, but they show up as "over-booked" if there will no longer be enough usable units.
+Each trailer or registered boat is its own item, with its rego number, VIN and expiry. See [Trailers and boats](Trailers-and-boats).
 
 Bookings are approved automatically as long as nothing overlaps, so there is no separate approval step.
 

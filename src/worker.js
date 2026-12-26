@@ -91,7 +91,7 @@ async function createUser(env, name, pw, role, email) {
 }
 
 async function login(env, req, url, body) {
-  const name = cleanName(body.name).toLowerCase(), now = Math.floor(Date.now() / 1000);
+  const name = cleanName(body.name).toLowerCase().slice(0, 60), now = Math.floor(Date.now() / 1000);
   // Count this attempt before checking the password (one atomic step), so a burst of parallel guesses can't all slip past the limit.
   // Eight guesses are checked; after that the name is locked for 15 minutes.
   const att = await env.DB.prepare(`INSERT INTO attempts (name,fails,locked_until) VALUES (?,1,0)
@@ -131,7 +131,10 @@ async function applyOp(env, user, op, args, today) {
       if (!n || !Array.isArray(n.items) || !Array.isArray(n.bookings) || ![...n.items, ...n.bookings].every(x => x && typeof x === 'object' && !Array.isArray(x))) return fail('That is not a valid backup.');
       state.items = n.items; state.bookings = n.bookings;
       state.patrols = Array.isArray(n.patrols) ? n.patrols : []; state.events = Array.isArray(n.events) ? n.events : []; state.log = Array.isArray(n.log) ? n.log.slice(0, 500) : []; state.trimmed = Array.isArray(n.log) ? n.log.slice(500).filter(e => e && typeof e === 'object') : [];
-      state.stocktakes = Array.isArray(n.stocktakes) ? n.stocktakes : []; state.actor = user.name; res = { ok: true };
+      state.stocktakes = Array.isArray(n.stocktakes) ? n.stocktakes : []; state.kits = Array.isArray(n.kits) ? n.kits : []; // kits point at items, so they go with them
+      if (Array.isArray(n.teams)) state.teams = n.teams;
+      if (n.settings && typeof n.settings === 'object' && !Array.isArray(n.settings)) state.settings = n.settings;
+      state.actor = user.name; res = { ok: true };
       state.log.unshift({ t: today, msg: 'Data replaced (import/reset)', who: user.name });
     } else {
       state.actor = user.name; state.actorRole = user.role;
@@ -311,7 +314,7 @@ async function runExpiry(env) {
   return r;
 }
 
-async function admin(env, user, body, url) {
+async function admin(env, user, body) {
   if (user.role !== 'admin') return fail('Admins only.', 403);
   if (isDemo(env) && !['list', 'digestGet'].includes(body.action)) return fail(DEMO_BLOCKED, 403);
   const id = parseInt(body.id, 10);
@@ -528,9 +531,11 @@ async function handle(req, env) {
     if (typeof body.new !== 'string' || body.new.length < 8 || body.new.length > 200) return fail('New password must be at least 8 characters.');
     const salt = rand(16);
     await env.DB.prepare('UPDATE users SET salt=?, pw_hash=? WHERE id=?').bind(salt, await hashPw(body.new, salt), user.id).run();
+    const cur = /(?:^|;\s*)sid=([0-9a-f]{64})/.exec(req.headers.get('cookie') || ''); // sign out every other device, in case someone else knew the old password
+    await env.DB.prepare('DELETE FROM sessions WHERE user_id=? AND token_hash<>?').bind(user.id, cur ? await sha(cur[1]) : '').run();
     return json({ ok: true });
   }
-  if (path === '/api/admin' && req.method === 'POST') return admin(env, user, body, url);
+  if (path === '/api/admin' && req.method === 'POST') return admin(env, user, body);
   return fail('Not found.', 404);
 }
 
@@ -542,7 +547,7 @@ export default {
     if (!path.startsWith('/api/')) return env.ASSETS.fetch(req);
     try { return await handle(req, env); } catch (e) {
       console.error(e);
-      if (/no such table/i.test(String(e && e.message || e))) return json({ ok: false, code: 'nomigrate', error: 'The database exists but has no tables yet. Run the migrations (npm run deploy, or paste migrations/0001_init.sql into the D1 console).' }, 503);
+      if (/no such table/i.test(String(e && e.message || e))) return json({ ok: false, code: 'nomigrate', error: 'The database exists but has no tables yet. Run the migrations with: npm run deploy' }, 503);
       return fail('Server error.', 500);
     }
   },
