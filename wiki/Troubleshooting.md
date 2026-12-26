@@ -8,4 +8,6 @@
 - **Google emails stop after 7 days:** the OAuth consent screen was External; set it to Internal and create a new refresh token.
 - **Phones show an old version:** close and reopen the app; the service worker updates on the next load.
 - **Deploy skipped:** the GitHub secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are missing.
-- **Tests fail locally:** `node test/api.e2e.js` needs a freshly reset local database each run.
+- **Tests fail locally:** `node test/api.e2e.js` needs a freshly reset local database each run (see [Setup](Setup#running-locally)).
+- **No Scan button:** an admin can switch it on under Settings → Camera scanning.
+- **"The camera is blocked":** allow the camera for the site in the browser's settings, then open Scan again.

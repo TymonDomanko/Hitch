@@ -1076,8 +1076,6 @@
     const tag = u.state === 'oos' ? '<span class="tag red">🔧 out of service</span>' : u.issues.length && u.state === 'store' ? '<span class="tag amb">🔧 needs maintenance (usable)</span>' : u.state === 'out' ? `<span class="tag blu">out with ${esc(u.held.borrower)}</span>` : '<span class="tag grn">in store</span>';
     const cands = S.bookings.filter(b => b.itemId === it.id && (b.units || []).length < b.qty && !(b.units || []).includes(n)
       && ((b.status === 'booked' && b.end >= t && b.start <= L.addDays(t, prefs.soonDays)) || b.status === 'out'));
-    const hist = S.bookings.filter(b => b.itemId === it.id && (b.units || []).includes(n) && b !== u.held).sort((a, b) => b.end.localeCompare(a.end)).slice(0, 5);
-    const done = (it.issues || []).filter(x => x.resolved && x.unit === n).slice(-3).reverse();
     dialog(`<div class="row"><h2 class="sp">${esc(L.unitName(it, n))}</h2>${tag}</div>${it.code ? `<div class="small muted">${esc(it.code)}</div>` : ''}
       ${unitFacts(it, n)}${editor ? `<div class="row" style="margin:.3rem 0"><button class="sm" data-act="unitdetails" data-item="${it.id}" data-n="${n}">✎ Details &amp; dates</button></div>` : ''}
       ${u.issues.map(x => `<div class="alert warn"><div class="sp"><div class="t">Problem: ${esc(x.note)} ${x.functional ? '<span class="tag amb">functional</span>' : '<span class="tag red">non-functional</span>'}</div><div class="d">reported ${fd(x.date)}${x.by ? ' by ' + esc(x.by) : ''}</div></div>${editor ? `<button class="sm" data-act="togfn" data-n="${n}" data-item="${it.id}" data-id="${x.id}">${x.functional ? 'Mark non-functional' : 'Mark functional'}</button><button class="sm pri" data-act="resolve" data-item="${it.id}" data-id="${x.id}">Fixed</button>` : ''}</div>`).join('')}
@@ -1684,7 +1682,7 @@
     stkall: e => stkSave(L.openStocktake(S, todayStr()).id, { itemId: e.id, qty: +e.q }),
     stkcsv: e => { const k = S.stocktakes.find(x => x.id === e.id), c = v => '"' + String(v).replace(/"/g, '""') + '"'; dl('stocktake-' + k.done + '.csv', ['Item,Location,Expected,Found,Difference,Corrected'].concat(k.summary.lines.map(l => [c(l.name), c(l.location), l.expected, l.counted, c(l.note), c(l.fixed)].join(',')), k.summary.left.map(n => [c(n), '', '', '', '"not counted"', ''].join(','))).join('\n'), 'text/csv'); },
     unit: e => unitDialog(e.item, e.n),
-    unitissue: e => { const it = item(e.item); unitIssueForm(e.item, +e.n); },
+    unitissue: e => unitIssueForm(e.item, +e.n),
     unitco: async e => {
       const b = S.bookings.find(x => x.id === e.booking);
       if (b && b.status === 'booked' && hasStates(item(b.itemId))) return checkoutForm(e.booking, async st => { const r = await call('scanCheckOut', e.booking, e.n, st); if (r.ok) { toast('Checked out'); setTimeout(() => unitDialog(e.item, e.n), 0); } return r; });
@@ -1792,20 +1790,19 @@
     setemail: async e => { const v = prompt('Email address for this person:'); if (!v) return; const r = await api('/api/admin', { action: 'setEmail', id: e.id, email: v }); if (!r.ok) toast(r.error); loadAdmin(); },
     chpw: () => dialog('<h2>Change password</h2><form><label>Current password</label><input type="password" name="old" required><label>New password (8+ characters)</label><input type="password" name="new" minlength="8" required><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Change</button></div></form>', async d => { const r = await api('/api/password', d); if (r.ok) toast('Password changed'); return r; }),
     invite: async () => {
-      const r = await api('/api/admin', { action: 'invite', role: $('#invrole').value }); if (!r.ok) return toast(r.error);
+      const role = $('#invrole').value, r = await api('/api/admin', { action: 'invite', role }); if (!r.ok) return toast(r.error); // read the role now: the page redraws below
       const link = location.origin + '/#join=' + r.code; await loadAdmin();
-      dialog(`<h2>Invite link</h2><p>Send this to the new ${esc($('#invrole') ? $('#invrole').value : '')} – it works once and expires in 7 days:</p><input id="lnk" readonly value="${esc(link)}"><div class="row" style="margin-top:.6rem"><span class="sp"></span><button data-act="copylink" class="pri">Copy</button><button data-close>Close</button></div>`);
+      dialog(`<h2>Invite link</h2><p>Send this to the new ${esc(role)} – it works once and expires in 7 days:</p><input id="lnk" readonly value="${esc(link)}"><div class="row" style="margin-top:.6rem"><span class="sp"></span><button data-act="copylink" class="pri">Copy</button><button data-close>Close</button></div>`);
     },
-    sharedlink: () => dialog(`<h2>Shared invite link</h2><form><p class="small muted" style="margin-top:0">For ${esc($('#shrole').value)}s. Anyone with the link can join until it expires or fills up.</p>
+    sharedlink: () => { const role = $('#shrole').value; dialog(`<h2>Shared invite link</h2><form><p class="small muted" style="margin-top:0">For ${esc(role)}s. Anyone with the link can join until it expires or fills up.</p>
       <div class="two"><div><label>Expires after (days)</label><input type="number" name="days" min="1" max="30" value="7"></div><div><label>Max people</label><input type="number" name="max" min="2" max="200" value="25"></div></div>
       <div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Create link</button></div></form>`,
       async d => {
-        const role = $('#shrole') ? $('#shrole').value : 'viewer';
         const r = await api('/api/admin', { action: 'invite', role, multi: true, days: d.days, max: d.max }); if (!r.ok) return r;
         const link = location.origin + '/#join=' + r.code; await loadAdmin();
         setTimeout(() => dialog(`<h2>Shared link</h2><p>Send this to your ${esc(role)}s – up to ${esc(String(d.max))} people can use it, for ${esc(String(d.days))} days:</p><input id="lnk" readonly value="${esc(link)}"><div class="row" style="margin-top:.6rem"><span class="sp"></span><button data-act="copylink" class="pri">Copy</button><button data-close>Close</button></div>`), 0);
         return { ok: true };
-      }),
+      }); },
     copylink: () => { const i = $('#lnk'); i.select(); try { navigator.clipboard.writeText(i.value); toast('Copied'); } catch (e) { document.execCommand('copy'); } },
     revoke: async e => { await api('/api/admin', { action: 'revokeInvite', id: e.id }); loadAdmin(); },
     rmuser: async e => { if (!await ask('Remove this user? They will be signed out.')) return; const r = await api('/api/admin', { action: 'remove', id: e.id }); if (!r.ok) toast(r.error); loadAdmin(); },

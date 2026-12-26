@@ -105,7 +105,7 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
   // bundles via the API
   r = await leader('/api/op', { op: 'saveItem', args: [{ name: 'Sleeping bag', total: 4, bundle: 'Sleeping kit' }], today }); assert(r.ok);
   r = await leader('/api/op', { op: 'saveItem', args: [{ name: 'Sleeping bag liner', total: 2, bundle: 'Sleeping kit' }], today });
-  const bagId = r.state.items.find(i => i.name === 'Sleeping bag').id, linId = r.state.items.find(i => i.name === 'Sleeping bag liner').id;
+  const bagId = r.state.items.find(i => i.name === 'Sleeping bag').id;
   r = await leader('/api/op', { op: 'createBooking', args: [{ itemId: bagId, qty: 3, start: '2027-04-01', end: '2027-04-02', borrower: 'Cubs' }], today }); assert(!r.ok && /liner/.test(r.error)); ok('bundle: short companion refuses the whole booking');
   r = await leader('/api/op', { op: 'createBooking', args: [{ itemId: bagId, qty: 2, start: '2027-04-01', end: '2027-04-02', borrower: 'Cubs' }], today }); assert(r.ok && r.bookings.length === 2); ok('bundle: booking a bag books the liner');
   r = await leader('/api/op', { op: 'cancelBooking', args: [r.booking.id], today }); assert(r.ok && r.count === 2); ok('bundle: cancelling cancels both');
@@ -141,6 +141,8 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
   r = await admin('/api/op', { op: 'importItems', args: [[{ name: 'Imported dome', total: 2, units: [{ tag: 'A-1', serial: 'S', note: '' }, { tag: 'A-2' }] }]], today }); assert(r.ok && r.tracked === 2 && r.state.items.some(i => i.tracked && i.units[1].reg === 'A-1'));
   r = await admin('/api/op', { op: 'importItems', args: [[{ name: 'Other', total: 1, units: [{ tag: 'a-1' }] }]], today }); assert(!r.ok && /already used/.test(r.error)); ok('imported assets keep unique asset IDs');
   r = await admin('/api/op', { op: 'replaceState', args: [{ items: [], bookings: [] }], today }); assert(r.ok && r.state.items.length === 0); ok('admin import/reset');
+  r = await admin('/api/op', { op: 'replaceState', args: [{ items: [], bookings: [], kits: [{ id: 'k1', name: 'Camp kit', lines: [] }], teams: [{ id: 't1', name: 'Cubs', members: [] }], settings: { readyWarn: { early: 21, late: 3 } } }], today });
+  assert.deepStrictEqual([r.state.kits.length, r.state.teams.length, r.state.settings.readyWarn.early], [1, 1, 21]); ok('importing a backup brings back kits, teams and settings');
   // email digest settings (admin only; sending itself needs a Resend key, so only validation and the "not set up" path run here)
   r = await admin('/api/admin', { action: 'digestGet' }); assert(r.ok && r.cfg.enabled === false && r.emailReady === false); ok('digest: defaults');
   assert(!(await admin('/api/admin', { action: 'digestSave', enabled: true, to: 'not-an-email', freq: 'daily', soon: 7, tz: 'Australia/Sydney' })).ok);
@@ -193,6 +195,11 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
     assert(!(await viewer('/api/feeds', { action: 'delete', token: r.token })).feeds); assert((await get(r.token))[0] === 200); // someone else can't delete it
     await admin('/api/feeds', { action: 'delete', token: r.token }); assert((await get(r.token))[0] === 404); ok('iCal feed: private link, category filter, delete'); }
   assert(!(await viewer('/api/op', { op: 'setExpiryWarn', args: [60, 30], today })).ok && (await admin('/api/op', { op: 'setExpiryWarn', args: [60, 30], today })).ok); ok('expiry window: admin only');
+  { // changing your password signs out your other devices, but not this one
+    const inv = await admin('/api/admin', { action: 'invite', role: 'viewer' }), a = client(), b = client();
+    assert((await a('/api/join', { code: inv.code, name: 'Two Phones', email: 'two@example.com', password: 'first password' })).ok && (await b('/api/login', { name: 'Two Phones', password: 'first password' })).ok);
+    assert((await a('/api/password', { old: 'first password', new: 'second password' })).ok); assert.strictEqual((await b('/api/state')).status, 401); assert((await a('/api/state')).ok); ok('changing a password signs out other devices');
+  }
   { // stocktake, repeats and repair costs: who may do what, over the real API
     const L = require('../public/logic.js'), v = (who, op, ...args) => who('/api/op', { op, args, today }), far = L.addDays(today, 300);
     assert(!(await v(viewer, 'saveStocktake', { start: far })).ok && !(await v(viewer, 'countStock', 'x', [])).ok && !(await v(viewer, 'setRepairCost', 'x', 'y', 1)).ok);

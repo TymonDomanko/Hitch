@@ -297,7 +297,7 @@
   function icalFeed(state, o) {
     o = o || {}; const today = o.today, cats = Array.isArray(o.cats) && o.cats.length && !o.cats.includes('*') ? o.cats : null, from = addDays(today, -60);
     const catOf = it => (it.category || '').trim() || '__none__', ymd = d => d.replace(/-/g, '');
-    const esc = t => String(t == null ? '' : t).replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+    const esc = t => String(t == null ? '' : t).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
     const fold = line => { const enc = new TextEncoder(); let out = '', cur = '', n = 0; for (const ch of line) { const b = enc.encode(ch).length; if (n + b > 74) { out += cur + '\r\n '; cur = ''; n = 0; } cur += ch; n += b; } return out + cur; };
     const groups = bookingEvents(state, (b, it) => !(b.status === 'returned' && b.end < from) && (!cats || cats.includes(catOf(it))));
     const stamp = o.stamp || (ymd(today) + 'T000000Z'), name = o.groupName || 'Hitch';
@@ -385,6 +385,11 @@
     const vs = String(data.value == null ? '' : data.value).replace(/[$,\s]/g, ''), val = vs === '' ? null : Number(vs);
     if (val !== null && !(val >= 0 && val <= 10000000)) return { ok: false, error: 'Value should be a dollar amount, e.g. 120 or 119.95.' };
     let it = data.id && s.items.find(i => i.id === data.id);
+    if (it && total < it.total) { // gear that is out must still exist when it comes back
+      const outs = s.bookings.filter(b => b.itemId === it.id && b.status === 'out'), away = outs.reduce((a, b) => a + b.qty - (b.returned || 0), 0), top = Math.max(0, ...outs.flatMap(b => (b.units || []).filter(n => !(b.back || []).includes(n))));
+      if (total < away) return { ok: false, error: `${away} ${it.name} ${away === 1 ? 'is' : 'are'} out right now, so the quantity can't be less than that.` };
+      if (it.tracked && total < top) return { ok: false, error: `${unitName(it, top)} is out right now, so the quantity can't be less than ${top}. Return it first.` };
+    }
     if (!it) { it = { id: uid(), issues: [], tasks: [], history: [] }; s.items.push(it); log(s, `Added ${name} (×${total})`, today); }
     const kind = data.kind === 'trailer' || data.kind === 'boat' ? data.kind : ''; // trailers and boats are always numbered, always need a driver, and carry a Rego expiry
     // canoes and sailing boats don't need registering, motorboats and trailers do (only boats can be marked unregistered)
@@ -663,13 +668,15 @@
     if (!e) return { ok: false, error: 'Event not found.' };
     if (!/^\d{4}-\d\d-\d\d$/.test(newEnd || '')) return { ok: false, error: 'Choose the new return date.' };
     const bs = s.bookings.filter(b => (b.status === 'booked' || b.status === 'out') && b.assign && b.assign.eventId === eventId);
+    const moved = s.bookings.map(b => bs.includes(b) ? Object.assign({}, b, { end: newEnd }) : b); // check against all of them at the new date, not one at a time
     for (const b of bs) {
       const it = s.items.find(i => i.id === b.itemId), label = `${it ? it.name : 'Item'} for ${b.borrower}`;
       if (newEnd < b.start) return { ok: false, error: `${label}: the new return date is before it starts (${b.start}).` };
       { const k = stocktakeBlock(s, b.start, newEnd, b); if (k) return { ok: false, error: `${label}: ${k}` }; }
       if (newEnd > b.end && it) {
         const need = b.status === 'out' ? b.qty - (b.returned || 0) : b.qty;
-        const av = available(it, s.bookings, b.start, newEnd, today, b.id);
+        for (const n of (b.units || []).filter(u => !(b.back || []).includes(u))) { const ex = expiredReqs(it, n, newEnd); if (ex.length) return { ok: false, error: `${unitName(it, n)}: ${ex[0].name} runs out on ${ex[0].date}, before ${newEnd}. Renew it first, or choose an earlier date.` }; }
+        const av = available(it, moved, b.start, newEnd, today, b.id);
         if (av < need) return { ok: false, error: `${label}: not enough ${it.name} free until ${newEnd} (only ${Math.max(av, 0)} left, ${need} needed).` };
       }
     }
@@ -884,6 +891,8 @@
       const start = out ? b.start : (d.start || b.start), end = d.end || b.end;
       if (!start || !end) return { ok: false, error: 'Choose start and end dates.' };
       if (end < start) return { ok: false, error: 'End date is before the start date.' };
+      const early = group.find(x => x.status === 'out' && end < x.start); // part of a bundle may be collected already, and keeps its start date
+      if (early) return { ok: false, error: `${(st.items.find(i => i.id === early.itemId) || {}).name || 'Part of this booking'} was already collected for ${early.start}, so it can't end before then.` };
       let qty = b.qty, root = 1; if (!out) {
         qty = parseInt(d.qty, 10); if (!(qty >= 1)) return { ok: false, error: 'Quantity must be at least 1.' };
         root = qty / (b.ratio || 1); if (!Number.isInteger(root)) return { ok: false, error: `That quantity doesn't fit the bundle – it needs a multiple of ${b.ratio}.` };
@@ -1023,7 +1032,6 @@
     if (units.length) { b.units = [...new Set((b.units || []).concat(units))].sort((x, y) => x - y); b.back = (b.back || []).concat(units); }
     if (b.returned >= b.qty) { b.status = 'returned'; b.returnedAt = today; }
     bad.forEach((d, i) => it.issues.push({ id: uid(), qty: parseInt(d.qty, 10), ...(units.length === 1 && qty === 1 ? { unit: units[0] } : {}), // we know exactly which one is damaged
-     
       note: [i === 0 && failed.length ? 'Failed: ' + failed.join(', ') : '', (d.note || '').trim()].filter(Boolean).join(' – '),
       date: today, bookingId: b.id, by: b.borrower, resolved: false, functional: isFunc(d.functional) }));
     if (names.length) { (b.stateLog = b.stateLog || []).push({ date: today, qty, states: sts }); const lv = Object.assign({}, it.levels || {}); Object.entries(sts).forEach(([k, v]) => { lv[k] = (parseInt(lv[k], 10) || 0) + v; }); it.levels = lv; }
@@ -1280,7 +1288,7 @@
     addTask(s, fak.id, 'Check contents & expiry dates', 30, a(-45));
     addTask(s, gaz.id, 'Inspect frame & fabric', 365, a(-100));
     tent.tasks[0].lastDone = a(-95); fak.tasks[0].lastDone = a(-10); stove.tasks[0].lastDone = a(-20);
-    const eagles = savePatrol(s, { name: 'Eagles', members: 'Sam\nJo\nLee\nPriya' }, t), hawks = savePatrol(s, { name: 'Hawks', members: 'Alex\nMo\nBen' }, t);
+    const eagles = savePatrol(s, { name: 'Eagles', members: 'Sam\nJo\nLee\nPriya' }, t); savePatrol(s, { name: 'Hawks', members: 'Alex\nMo\nBen' }, t);
     const camp = saveEvent(s, { name: 'Summer Camp', start: a(20), end: a(24) }, t);
     const owls = saveEventPatrol(s, { eventId: camp.id, name: 'Owls', members: 'Al\nBea\nCal\nDee' }, t);
     const bk = (it, qty, st, en, who, why, out, ret) => { const b = createBooking(s, { itemId: it.id, qty, start: st, end: en, borrower: who, purpose: why }, a(-30)).booking; if (out) checkOut(s, b.id, st); if (ret) returnBooking(s, b.id, { qty }, en); return b; };
@@ -1297,7 +1305,7 @@
     reportIssue(s, stove.id, 1, 'Burner dented, leaking fuel', a(-3));
     // trailers and boats: numbered units, dated requirements and a mandatory driver / skipper
     const trailer = (name, code, reg, d) => { const it = add({ name, code, total: 1, category: 'Boating', location: 'Boat shed', kind: 'trailer' }); saveUnit(s, it.id, 1, { reg, serial: '6T9BT2019K' + reg.slice(-3), note: '', dates: { 'Rego expiry': a(d) } }, t); return it; };
-    const trl = trailer('Boat trailer A', 'BTA', 'TRL-101', 300), trlB = trailer('Boat trailer B', 'BTB', 'TRL-102', 12), trlC = trailer('Boat trailer C', 'BTC', 'TRL-103', -5); // C: expired, can't be booked
+    const trl = trailer('Boat trailer A', 'BTA', 'TRL-101', 300), trlB = trailer('Boat trailer B', 'BTB', 'TRL-102', 12); trailer('Boat trailer C', 'BTC', 'TRL-103', -5); // C: expired, can't be booked
     createBooking(s, { itemId: trl.id, qty: 1, start: a(6), end: a(8), borrower: 'Explorers', purpose: 'Sailing day', driver: 'Pat Lee' }, a(-30));
 
     /* ---- more of everything, so the demo shows what the app can do ---- */
@@ -1309,7 +1317,7 @@
     worth(dome, a(-400), 240, 'Numbered 1-4. Each has its own QR sticker on the bag.');
     [[1, 'Blue bag'], [2, 'Small tear in groundsheet, patched'], [3, ''], [4, 'Newest, bought after Summer Camp']].forEach(([n, note]) => saveUnit(s, dome.id, n, { note }, t));
     // a kit, so a whole camp-out list goes on a booking in one go
-    const sleep = s.items.find(i => i.name === 'Sleeping bag'), liner = s.items.find(i => i.name === 'Sleeping bag liner');
+    const sleep = s.items.find(i => i.name === 'Sleeping bag');
     saveKit(s, { name: 'Weekend hike kit', lines: [{ itemId: ruck.id, qty: 4 }, { itemId: dome.id, qty: 2 }, { itemId: fak.id, qty: 1 }] }, t);
     saveKit(s, { name: 'Patrol cooking kit', lines: [{ itemId: stove.id, qty: 2 }, { itemId: gas.id, qty: 2 }] }, t);
     // past usage: on time, late, and a cancelled booking, so History, Reports and unit history have something in them
@@ -1377,9 +1385,9 @@
     return s;
   }
 
-  const api = { cameraScan, setCameraScan, stocktakeBlock, stocktakeOverlaps, saveStocktake, deleteStocktake, openStocktake, countStock, stocktakeReport, finishStocktake, repeatDates, createRepeat, cancelSeries, unitProblem, parseCost, setRepairCost, repairCost, repairReport, importItems, renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, expiredReqs, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, parseStates, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, companions, maxBookable, checklistLines, FAR, toISO, parse, addDays, diffDays, uid, newState, oos, holding, peak, available, stock,
+  const api = { cameraScan, setCameraScan, stocktakeBlock, stocktakeOverlaps, saveStocktake, deleteStocktake, openStocktake, countStock, stocktakeReport, finishStocktake, repeatDates, cancelSeries, unitProblem, setRepairCost, repairCost, repairReport, importItems, renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, maxBookable, checklistLines, toISO, parse, addDays, diffDays, newState, oos, available, stock,
     overdueReminder, taskDue, maintenanceList, alerts, saveItem, deleteItem, createBooking, createBookings, cancelBooking, editBooking, checkOut, checkOutMany, returnMany,
     returnBooking, reportIssue, resolveIssue, setIssueFunctional, addTask, deleteTask, completeTask,
-    savePatrol, deletePatrol, saveEvent, deleteEvent, saveEventPatrol, deleteEventPatrol, moveEventReturn, labelFor, membersFor, parseMembers };
+    savePatrol, deletePatrol, saveEvent, deleteEvent, saveEventPatrol, deleteEventPatrol, moveEventReturn, membersFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ScoutLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

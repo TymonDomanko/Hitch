@@ -16,7 +16,7 @@ Notes: copies made with the Deploy to Cloudflare button are redeployed by Cloudf
 
 ## For the maintainer
 - `main` is the released version: the live site, the demo and everyone's copies follow it.
-- Work happens on `develop`. Pull requests go into `develop`; to release, open a pull request from `develop` into `main` and merge it once CI is green. CI runs on both branches, and only `main` deploys.
+- Work happens on `develop`. Pull requests go into `develop`; to release, open a pull request from `develop` into `main` and merge it once CI is green. CI runs on both branches. Pushes to `main` deploy the live site and the demo; pushes to `develop` only deploy the preview.
 - The update script has its own tests (`test/auto-update.test.sh`), which run in CI.
 
 ## Previewing upcoming changes
