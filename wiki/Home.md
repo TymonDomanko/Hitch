@@ -26,5 +26,7 @@ A pretend group you can sign into as admin, leader or viewer. It resets every ni
 | Role | Can do |
 |---|---|
 | Admin | Everything, plus team, settings, email and backups |
-| Leader | Bookings, check-out and return, items, kits, maintenance |
+| Leader | Bookings, check-out and return, adding items, kits; maintenance if their team has it |
 | Viewer | Read only (parents, young leaders) |
+
+The full list is in the [Usage guide](Usage-guide#what-each-role-sees).

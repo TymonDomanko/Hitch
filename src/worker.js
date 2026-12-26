@@ -16,10 +16,11 @@ function same(a, b) { if (a.length !== b.length) return false; let r = 0; for (l
 
 const RANK = { viewer: 0, leader: 1, admin: 2 };
 // operation -> minimum role
+// (Some ops are stricter than this inside logic.js: leaders only change items they added, and maintenance needs a maintenance team.)
 const OPS = {
-  importItems: 'admin', renewRegos: 'leader', saveItem: 'leader', createBooking: 'leader', createBookings: 'leader', checkOutMany: 'leader', returnMany: 'leader', cancelBooking: 'leader', cancelSeries: 'leader', setRepairCost: 'leader', editBooking: 'leader', setResponsible: 'leader', saveUnit: 'leader', checkOut: 'leader', returnBooking: 'leader',
+  importItems: 'admin', renewRegos: 'admin', saveItem: 'leader', createBooking: 'leader', createBookings: 'leader', checkOutMany: 'leader', returnMany: 'leader', cancelBooking: 'leader', cancelSeries: 'leader', setRepairCost: 'leader', editBooking: 'leader', setResponsible: 'leader', saveUnit: 'leader', checkOut: 'leader', returnBooking: 'leader',
   reportIssue: 'leader', reportUnitIssue: 'leader', setLevels: 'leader', moveState: 'leader', scanCheckOut: 'leader', resolveIssue: 'leader', setIssueFunctional: 'leader', addTask: 'leader', deleteTask: 'leader', completeTask: 'leader',
-  saveKit: 'leader', deleteKit: 'leader', savePatrol: 'leader', deletePatrol: 'leader', saveEvent: 'leader', deleteEvent: 'leader', saveEventPatrol: 'leader', moveEventReturn: 'leader', deleteEventPatrol: 'leader',
+  saveKit: 'leader', deleteKit: 'admin', savePatrol: 'leader', deletePatrol: 'leader', saveEvent: 'leader', deleteEvent: 'leader', saveEventPatrol: 'leader', moveEventReturn: 'leader', deleteEventPatrol: 'leader',
   deleteItem: 'admin', setReadyWarn: 'admin', setCameraScan: 'admin', setExpiryWarn: 'admin', saveTeam: 'admin', deleteTeam: 'admin', restoreItem: 'admin', undoCancel: 'leader', replaceState: 'admin', saveStocktake: 'admin', deleteStocktake: 'admin', finishStocktake: 'admin', countStock: 'admin',
 };
 const MAX_JSON = 1800000; // D1 rows are limited to 2 MB
@@ -502,7 +503,7 @@ async function handle(req, env) {
     const since = parseInt(url.searchParams.get('since'), 10);
     const row = await env.DB.prepare('SELECT json,version FROM state WHERE id=1').first();
     if (since === row.version) return json({ ok: true, unchanged: true, version: row.version });
-    return json({ ok: true, version: row.version, state: JSON.parse(row.json) });
+    const st = JSON.parse(row.json); return json({ ok: true, version: row.version, state: user.role === 'viewer' ? L.forViewer(st) : st });
   }
   if (path === '/api/feeds' && req.method === 'POST') return feeds(env, user, body);
   if (path === '/api/people' && req.method === 'POST') { // names only, for choosing who is responsible
@@ -520,6 +521,7 @@ async function handle(req, env) {
   if (path === '/api/op' && req.method === 'POST' && !user.email) return fail('Add your email address first (you will be asked when the page reloads).', 403);
   if (path === '/api/op' && req.method === 'POST') return applyOp(env, user, body.op, body.args, body.today);
   if (path === '/api/archive' && req.method === 'POST') {
+    if (user.role === 'viewer') return fail('Your role does not allow that.', 403);
     const kind = body.kind === 'log' ? 'log' : 'booking', q = String(body.q || '').trim().toLowerCase().slice(0, 60);
     const rows = (await env.DB.prepare('SELECT id,day,data FROM archive WHERE kind=? AND lower(data) LIKE ? ORDER BY day DESC, id DESC LIMIT 200').bind(kind, '%' + q.replace(/[%_\\]/g, '') + '%').all()).results;
     return json({ ok: true, kind, rows: rows.map(r => ({ id: r.id, day: r.day, data: JSON.parse(r.data) })) });

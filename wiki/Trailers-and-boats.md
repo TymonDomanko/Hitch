@@ -21,4 +21,4 @@ Canoes and sailing boats don't need to be registered, motorboats do. When you ad
 
 ## Updating regos in one go
 
-**Items → 🚗 Update regos** (or the **Update rego** button on a dashboard warning) lists every registered trailer and boat, soonest expiry first. Type a new date or tap **+1 year**, then Save. A unit with an expired rego doesn't count as in store and can't be checked out until it is renewed.
+**Items → 🚗 Update regos** (or the **Update rego** button on a dashboard warning) (admins) lists every registered trailer and boat, soonest expiry first. Type a new date or tap **+1 year**, then Save. A unit with an expired rego doesn't count as in store and can't be checked out until it is renewed.

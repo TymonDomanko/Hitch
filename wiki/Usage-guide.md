@@ -70,6 +70,8 @@ Items returned damaged, or reported with **Report a problem**, go onto the maint
 - **Non-functional** (the default): out of service and not bookable until marked fixed.
 - **Functional**: needs maintenance but is still safe to use. It stays in stock and bookable, and shows on the maintenance list with an amber tag.
 
+Any leader can report a problem. Fixing, costs and regular tasks are for admins and leaders in a team with Maintenance.
+
 You can flip an open problem between the two with **Mark functional / Mark non-functional** (maintenance list, item page or unit page).
 
 **Fixed** asks what was done and what it cost (both optional). The item page lists its repairs and what they have cost so far; **+ Cost** or **✎** adds or corrects a cost later, for example when the invoice arrives.
@@ -83,13 +85,33 @@ Dashboard alerts cover: booked soon, due back, overdue, booked soon but previous
 - **Team**: invite links, shared links, roles, passwords, emails, remove people.
 - **Email summary** and overdue reminders; **Ready-stock warnings**; **Expiry warnings** (default 60 and 30 days); **Camera scanning** (who can use it).
 - **Teams**: put leaders together so they see each other's bookings.
-- **Backup / restore** JSON and CSV export; the **activity log** records who did what.
+- **Backup / restore** (JSON); the **activity log** records who did what.
 - Everyone can change their own email under Settings → Change email (required on every account).
 
 ## What each role sees
 - **Admins** get the full Dashboard: everything that needs action across the group, in groups of five with "Show all".
 - **Leaders** get a **Home** page with just their own bookings and anything wrong with them. Maintenance is hidden unless they're in a **team** that has it (Settings → Teams). People in the same team also see each other's bookings here.
 - **Viewers** get a read-only Home listing what is booked in the next two weeks.
+
+| | Viewer | Leader | Admin |
+|---|---|---|---|
+| See items, bookings and the calendar | ✔ | ✔ | ✔ |
+| Book, check out, return | | ✔ | ✔ |
+| Change or cancel a booking | | their own | ✔ |
+| Report a problem, change states, count states | | ✔ | ✔ |
+| Add items | | ✔ | ✔ |
+| Change an item or its unit details | | ones they added | ✔ |
+| Delete items, **Update regos** for everything | | | ✔ |
+| Create and edit kits | | ✔ | ✔ |
+| Delete kits | | | ✔ |
+| Patrols and events | | ✔ | ✔ |
+| Mark fixed, functional / non-functional, repair costs, regular tasks | | in a team with Maintenance | ✔ |
+| Activity log, archive, item values, patrol members | | ✔ | ✔ |
+| Import, export backup, reports, stocktake, team, settings | | | ✔ |
+
+Items added before December 2026, or imported from a spreadsheet, don't belong to a leader, so only admins can change those.
+
+To let a leader look after repairs, put them in a team with **Maintenance** ticked (Settings → Teams).
 
 On a phone the menu sits along the bottom of the screen, and the calendar shows coloured bars (tap a day for details).
 

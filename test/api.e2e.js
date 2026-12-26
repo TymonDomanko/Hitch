@@ -66,7 +66,7 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
   const [a, b] = await Promise.all([admin('/api/op', { op: 'createBooking', args: [bk], today }), leader('/api/op', { op: 'createBooking', args: [Object.assign({}, bk, { borrower: 'Scouts' })], today })]);
   assert.strictEqual([a, b].filter(x => x.ok).length, 1); ok('simultaneous double-booking: exactly one wins');
   r = await viewer('/api/state'); assert.strictEqual(r.state.bookings.length, 1);
-  assert(r.state.log[0].who); ok('actions record who did them');
+  assert((await admin('/api/state')).state.log[0].who); ok('actions record who did them');
   const v = r.version; assert((await viewer('/api/state?since=' + v)).unchanged); ok('polling reports unchanged');
   // patrols & events via the API
   r = await leader('/api/op', { op: 'saveEvent', args: [{ name: 'Camp', start: today, end: today }], today }); assert(r.ok && r.id);
@@ -206,6 +206,9 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
     assert(!(await v(viewer, 'saveStocktake', { start: far })).ok && !(await v(viewer, 'countStock', 'x', [])).ok && !(await v(viewer, 'setRepairCost', 'x', 'y', 1)).ok);
     const inv = await admin('/api/admin', { action: 'invite', role: 'leader' }), lead = client(); assert((await lead('/api/join', { code: inv.code, name: 'Stocktake Leader', email: 'stk@example.com', password: 'leaders pass' })).ok);
     for (const o of ['saveStocktake', 'countStock', 'finishStocktake', 'deleteStocktake']) assert.strictEqual((await v(lead, o, 'x', [])).status, 403); ok('stocktake is for admins only');
+    { const mk = await v(lead, 'saveItem', { name: 'Leader item', total: 2, value: 50 }), id = mk.item.id, old = mk.state.items.find(i => i.id !== id).id; assert(mk.ok && (await v(lead, 'saveItem', { id, name: 'Leader item', total: 3, value: 50 })).ok);
+      assert(!(await v(lead, 'saveItem', { id: old, name: 'Mine now', total: 1 })).ok && !(await v(lead, 'addTask', id, 'Check', 30)).ok); for (const o of ['deleteItem', 'deleteKit', 'renewRegos']) assert.strictEqual((await v(lead, o, id)).status, 403); ok('leaders change only items they added; maintenance needs a team');
+      const see = (await viewer('/api/state')).state; assert(see.items.length && !see.log.length && see.items.every(i => i.value === undefined) && see.patrols.every(p => !p.members.length)); assert.strictEqual((await viewer('/api/archive', { kind: 'log' })).status, 403); ok('viewers are not sent the log, values, members or archive'); }
     const k = await v(admin, 'saveStocktake', { start: far }); assert(k.ok, k.error);
     const it = k.state.items.find(i => !i.kind && !i.needsDriver && !(i.needs || []).length), bk = { itemId: it.id, qty: 1, start: far, end: far, borrower: 'Repeat test' };
     assert(/stocktake/.test((await v(lead, 'createBooking', bk)).error)); ok('a stocktake blocks new bookings');
@@ -239,8 +242,8 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
       r = await admin('/api/op', { op: 'replaceState', args: [{ items: cur.items, bookings: cur.bookings.concat(old), log: cur.log }], today }); assert(r.ok);
       r = await admin('/api/op', { op: 'saveItem', args: [{ name: 'Nudge', code: 'NG', total: 1 }], today });
       assert(!r.state.bookings.some(b => b.id === 'oldb1'));
-      r = await viewer('/api/archive', { kind: 'booking', q: 'annie' }); assert(r.ok && r.rows.length === 1 && r.rows[0].data.borrower === 'Archived Annie'); ok('old bookings are archived, not deleted, and searchable');
-      r = await viewer('/api/archive', { kind: 'booking', q: 'nobody' }); assert(r.ok && r.rows.length === 0);
+      r = await admin('/api/archive', { kind: 'booking', q: 'annie' }); assert(r.ok && r.rows.length === 1 && r.rows[0].data.borrower === 'Archived Annie'); ok('old bookings are archived, not deleted, and searchable');
+      r = await admin('/api/archive', { kind: 'booking', q: 'nobody' }); assert(r.ok && r.rows.length === 0);
     }
     r = await admin('/api/op', { op: 'saveItem', args: [{ name: 'Rego trailer', code: 'RT', total: 1, kind: 'trailer' }], today }); const rt = r.state.items.find(i => i.name === 'Rego trailer');
     r = await viewer('/api/op', { op: 'renewRegos', args: [[{ itemId: rt.id, n: 1, date: '2030-01-01' }]], today }); assert.strictEqual(r.status, 403);

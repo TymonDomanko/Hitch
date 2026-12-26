@@ -90,7 +90,7 @@ The two windows (14 and 7 days by default) can be changed by admins under Settin
 
 ## Standard kits
 
-On the Items tab, **+ New kit** makes a named list of items and quantities (e.g. "Patrol camp kit": 2 tents, 1 stove, 1 gas bottle). In a **Mass booking**, pick a kit, say how many patrols or groups it's for (it defaults to the number of patrols when you book for an event) and press **Fill in**. The quantities are only suggestions: change any of them before booking. Give each kit a short "what it's for" note, e.g. a canoeing kit, a static camp core kit or a per-patrol hiking kit. Anything that isn't free for those dates is capped at what's available and you're told which items fell short. Items that bring others along (like a BBQ's gas bottle) still do. Leaders and admins can create, edit and delete kits, and deleting an item removes it from any kit.
+On the Items tab, **+ New kit** makes a named list of items and quantities (e.g. "Patrol camp kit": 2 tents, 1 stove, 1 gas bottle). In a **Mass booking**, pick a kit, say how many patrols or groups it's for (it defaults to the number of patrols when you book for an event) and press **Fill in**. The quantities are only suggestions: change any of them before booking. Give each kit a short "what it's for" note, e.g. a canoeing kit, a static camp core kit or a per-patrol hiking kit. Anything that isn't free for those dates is capped at what's available and you're told which items fell short. Items that bring others along (like a BBQ's gas bottle) still do. Leaders and admins can create and edit kits, admins can delete them, and deleting an item removes it from any kit.
 
 ## Shared invite links
 

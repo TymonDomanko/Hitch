@@ -1,6 +1,6 @@
 # Walkthrough: items, bookings and check-out
 
-A quick tour of the day-to-day flow. Leaders and admins can do all of it; viewers can look but not change anything.
+A quick tour of the day-to-day flow. Leaders and admins can do most of it (leaders can change items they added themselves, admins can change any); viewers can look but not change anything.
 
 ## 1. Add an item
 **Items → + Add item.** Only the first two fields matter to start with; everything else is optional and can be added later with **Edit**.
