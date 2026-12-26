@@ -31,6 +31,8 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
   assert(!(await anon('/api/join', { code: r.code, name: 'Eve', email: 'eve@example.com', password: 'evil password' })).ok); ok('invite is single use');
   assert.strictEqual((await leader('/api/op', { op: 'setReadyWarn', args: [10, 5], today })).status, 403);
   r = await admin('/api/op', { op: 'setReadyWarn', args: [10, 5], today }); assert(r.ok && r.state.settings.readyWarn.early === 10); ok('ready-stock warning days: admin only');
+  assert.strictEqual((await leader('/api/op', { op: 'setCameraScan', args: ['off'], today })).status, 403); assert(!(await admin('/api/op', { op: 'setCameraScan', args: ['nobody'], today })).ok);
+  r = await admin('/api/op', { op: 'setCameraScan', args: ['admin'], today }); assert(r.ok && r.state.settings.cameraScan === 'admin'); ok('camera scanning setting: admin only');
   assert(!(await anon('/api/join', { code: 'x', name: 'NoMail', password: 'long enough pass' })).ok); ok('sign-up needs an email');
   r = await admin('/api/admin', { action: 'invite', role: 'viewer' });
   r2 = await anon('/api/join', { code: r.code, name: 'Dup', email: 'ALICE@example.com', password: 'long enough pass' }); assert(!r2.ok && /already has an account/.test(r2.error)); ok('email must be unique');
@@ -191,6 +193,19 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
     assert(!(await viewer('/api/feeds', { action: 'delete', token: r.token })).feeds); assert((await get(r.token))[0] === 200); // someone else can't delete it
     await admin('/api/feeds', { action: 'delete', token: r.token }); assert((await get(r.token))[0] === 404); ok('iCal feed: private link, category filter, delete'); }
   assert(!(await viewer('/api/op', { op: 'setExpiryWarn', args: [60, 30], today })).ok && (await admin('/api/op', { op: 'setExpiryWarn', args: [60, 30], today })).ok); ok('expiry window: admin only');
+  { // stocktake, repeats and repair costs: who may do what, over the real API
+    const L = require('../public/logic.js'), v = (who, op, ...args) => who('/api/op', { op, args, today }), far = L.addDays(today, 300);
+    assert(!(await v(viewer, 'saveStocktake', { start: far })).ok && !(await v(viewer, 'countStock', 'x', [])).ok && !(await v(viewer, 'setRepairCost', 'x', 'y', 1)).ok);
+    const inv = await admin('/api/admin', { action: 'invite', role: 'leader' }), lead = client(); assert((await lead('/api/join', { code: inv.code, name: 'Stocktake Leader', email: 'stk@example.com', password: 'leaders pass' })).ok);
+    for (const o of ['saveStocktake', 'countStock', 'finishStocktake', 'deleteStocktake']) assert.strictEqual((await v(lead, o, 'x', [])).status, 403); ok('stocktake is for admins only');
+    const k = await v(admin, 'saveStocktake', { start: far }); assert(k.ok, k.error);
+    const it = k.state.items.find(i => !i.kind && !i.needsDriver && !(i.needs || []).length), bk = { itemId: it.id, qty: 1, start: far, end: far, borrower: 'Repeat test' };
+    assert(/stocktake/.test((await v(lead, 'createBooking', bk)).error)); ok('a stocktake blocks new bookings');
+    const start = L.addDays(far, -21), r = await v(admin, 'createBooking', Object.assign({}, bk, { start, end: start, repeat: { every: 7, until: L.addDays(far, 7), skip: true } }));
+    assert(r.ok, r.error); assert.deepStrictEqual([r.dates, r.skipped], [4, [far]]); assert(!r.state.log[0].msg.includes('undefined'));
+    const c = await v(admin, 'cancelSeries', r.bookings[0].id); assert.strictEqual(c.count, 4); ok('repeat booking skips the stocktake, and cancels as a series');
+    assert((await v(admin, 'deleteStocktake', k.id)).ok);
+  }
   { // backups + hardening
     let r = await admin('/api/admin', { action: 'backupNow' }); assert(r.ok);
     r = await admin('/api/admin', { action: 'backupList' }); assert(r.ok && r.backups.length >= 1 && r.backups[0].kind === 'manual');

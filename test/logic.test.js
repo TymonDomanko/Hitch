@@ -760,4 +760,85 @@ t('functional vs non-functional maintenance', () => {
   assert(L.scanCheckOut(s, s.bookings[0].id, 1, T).ok);
   assert(L.reportUnitIssue(s, t.id, 2, 'pole snapped', T).ok); assert.strictEqual(L.unitInfo(s, t, 2).state, 'oos');
 });
+t('scanned units: batch check-out, partial return, damage goes on the right unit', () => {
+  const s = L.newState(), it = L.saveItem(s, { name: 'Tent', total: 5, tracked: true }, T).item, rope = L.saveItem(s, { name: 'Rope', total: 5 }, T).item;
+  const mk = (who, i, qty) => L.createBooking(s, { itemId: i.id, qty, start: T, end: L.addDays(T, 2), borrower: who }, T).booking;
+  const a = mk('Cubs', it, 3), r = mk('Cubs', rope, 2), b = mk('Scouts', it, 1);
+  assert(!L.checkOutMany(s, [{ id: a.id, units: [1, 2] }, { id: b.id, units: [2] }], T).ok); // #2 can't be in two places
+  assert.strictEqual(a.status, 'booked'); assert(!a.units); // all or nothing
+  assert(L.checkOutMany(s, [{ id: a.id, units: [1, 2] }, r.id, { id: b.id, units: [4] }], T).ok);
+  assert.deepStrictEqual(a.units, [1, 2]); assert.strictEqual(r.status, 'out');
+  assert(L.checkOutMany(s, [{ id: a.id, units: [3] }], T).ok); // a forgotten one can be added later
+  assert(!L.returnMany(s, [{ id: a.id, qty: 1, units: [4] }], T).ok); // that's the Scouts' tent
+  assert(!L.returnMany(s, [{ id: a.id, qty: 1, units: [1, 2] }], T).ok); // fewer than scanned
+  assert(!L.returnBooking(s, r.id, { qty: 1, units: [1] }, T).ok); // rope isn't numbered
+  assert(L.returnMany(s, [{ id: a.id, qty: 1, units: [2], damaged: [{ qty: 1, note: 'zip' }] }], T).ok);
+  assert.strictEqual(it.issues[0].unit, 2); assert.strictEqual(L.unitInfo(s, it, 2).state, 'oos');
+  assert.strictEqual(L.unitInfo(s, it, 2).held, null); assert.strictEqual(L.unitInfo(s, it, 1).held, a); // #2 is back, #1 is not
+  assert(!L.returnBooking(s, a.id, { qty: 1, units: [2] }, T).ok); // not twice
+  assert(L.returnBooking(s, a.id, { qty: 2, units: [1, 3] }, T).ok); assert.strictEqual(a.status, 'returned');
+});
+t('repeat bookings: dates, clashes, skipping, bundles, cancel from here on', () => {
+  const s = L.newState(), it = L.saveItem(s, { name: 'Stove', total: 2 }, T).item, gas = L.saveItem(s, { name: 'Gas', total: 9 }, T).item; it.needs = [{ itemId: gas.id, per: 1 }];
+  const wk = k => L.addDays(T, 7 * k), base = { itemId: it.id, qty: 2, start: T, end: L.addDays(T, 1), borrower: 'Cubs' };
+  const rep = (o, d) => L.createBooking(s, Object.assign({}, base, d, { repeat: Object.assign({ every: 7, until: wk(4) }, o) }), T);
+  for (const o of [{ every: 3 }, { until: '' }, { until: wk(60) }, { until: L.addDays(T, 5) }]) assert(!rep(o).ok, JSON.stringify(o));
+  assert(!rep({}, { end: L.addDays(T, 7) }).ok); assert.strictEqual(s.bookings.length, 0); // would overlap the next one
+  const ev = L.saveEvent(s, { name: 'Camp', start: T, end: T }, T); assert(!rep({}, { assign: { type: 'event', eventId: ev.id } }).ok);
+  const other = L.createBookings(s, { lines: [{ itemId: it.id, qty: 1 }], start: wk(2), end: wk(2), borrower: 'Scouts' }, T); assert(other.ok);
+  const before = s.bookings.length, logs = s.log.length; let r = rep({});
+  assert(!r.ok && /1 of the 5 dates/.test(r.error)); assert.strictEqual(s.bookings.length, before); assert.strictEqual(s.log.length, logs);
+  r = rep({ skip: true }, { checkOut: true }); assert(r.ok, r.error); assert.strictEqual(r.dates, 4); assert.deepStrictEqual(r.skipped, [wk(2)]);
+  assert.strictEqual(r.count, 8); assert.strictEqual(s.log.length, logs + 1); // stove + gas each time, one log line
+  assert.strictEqual(s.bookings.filter(b => b.status === 'out').length, 2); // only the first is handed over
+  assert.strictEqual(new Set(r.bookings.map(b => b.id)).size, 8); assert.strictEqual(new Set(r.bookings.map(b => b.bundleGroup)).size, 4);
+  assert.strictEqual(L.available(it, s.bookings, wk(3), wk(3), T), 0);
+  const from = r.bookings.find(b => b.start === wk(3) && b.itemId === it.id);
+  s.actor = 'Someone'; s.actorRole = 'leader'; assert(!L.cancelSeries(s, from.id, T).ok); s.actorRole = 'admin';
+  const c = L.cancelSeries(s, from.id, T); assert.strictEqual(c.count, 4); assert.strictEqual(r.bookings.find(b => b.start === wk(1)).status, 'booked');
+  assert(L.undoCancel(s, c.ids, T).ok);
+});
+t('repair costs: recorded, corrected later, compared with what it is worth', () => {
+  const s = L.newState(), it = L.saveItem(s, { name: 'Stove', total: 1, value: 50 }, T).item, tent = L.saveItem(s, { name: 'Tent', total: 3, value: 200, tracked: true }, T).item;
+  const fix = (i, cost) => { const x = i.issues[i.issues.length - 1]; return L.resolveIssue(s, i.id, x.id, 'done', cost, T); };
+  L.reportIssue(s, it.id, 1, 'leak', T);
+  for (const bad of ['lots', '-5', '1e9', '2000000']) assert(!fix(it, bad).ok, bad); assert(!it.issues[0].resolved);
+  assert(fix(it, '$1,020.505').ok); assert.strictEqual(it.issues[0].cost, 1020.51);
+  assert(L.setRepairCost(s, it.id, it.issues[0].id, '20', T).ok); let r = L.repairReport(s, T, 90);
+  assert.strictEqual(r.spent, 20); assert.strictEqual(r.items[0].over, false);
+  assert(L.setRepairCost(s, it.id, it.issues[0].id, 50, T).ok); assert(L.repairReport(s, T, 90).items[0].over);
+  L.reportUnitIssue(s, tent.id, 2, 'pole', T); assert(fix(tent, 210).ok);
+  r = L.repairReport(s, T, 90).items.find(x => x.id === tent.id); assert.strictEqual(r.over, false); assert.deepStrictEqual(r.overUnits, [2]);
+  L.reportIssue(s, it.id, 1, 'again', T); assert(!L.setRepairCost(s, it.id, it.issues[1].id, 5, T).ok); // not fixed yet
+  assert(fix(it, '').ok); assert(!('cost' in it.issues[1])); assert(L.setRepairCost(s, it.id, it.issues[0].id, '', T).ok); assert.strictEqual(L.repairCost(it), 0);
+  assert.strictEqual(L.repairReport(s, L.addDays(T, 200), 90).spent, 0);
+});
+t('stocktake: blocks new bookings, counts, finds what is missing', () => {
+  const s = L.newState(), D = k => L.addDays(T, k), rope = L.saveItem(s, { name: 'Rope', total: 10, location: 'Shed' }, T).item, tent = L.saveItem(s, { name: 'Tent', total: 4, tracked: true, location: 'Shed' }, T).item, pot = L.saveItem(s, { name: 'Pot', total: 3 }, T).item;
+  const book = (it, q, a, b, o) => L.createBooking(s, Object.assign({ itemId: it.id, qty: q, start: a, end: b, borrower: 'Cubs' }, o), T);
+  const early = book(rope, 2, D(9), D(11)).booking, late = book(rope, 1, D(1), D(2)).booking;
+  assert(!L.saveStocktake(s, { start: D(-3) }, T).ok); assert(!L.saveStocktake(s, { start: '' }, T).ok); assert(!L.saveStocktake(s, { start: D(10), end: D(9) }, T).ok);
+  const k = L.saveStocktake(s, { start: D(10), end: D(11) }, T); assert(k.ok); assert.strictEqual(k.overlaps, 1);
+  assert(!L.saveStocktake(s, { start: D(11) }, T).ok);
+  for (const [a, b] of [[10, 10], [8, 10], [11, 14], [5, 20]]) assert(/stocktake/.test(book(pot, 1, D(a), D(b)).error));
+  assert(book(pot, 1, D(8), D(9)).ok); assert(book(pot, 1, D(12), D(12)).ok);
+  assert(!L.editBooking(s, late.id, { start: D(1), end: D(10), qty: 1, borrower: 'Cubs' }, T).ok); // can't be stretched over it
+  assert(L.editBooking(s, early.id, { start: D(9), end: D(12), qty: 2, borrower: 'Cubs' }, T).ok); // was there first
+  const r = book(pot, 1, D(3), D(3), { repeat: { every: 7, until: D(24), skip: true } }); assert.deepStrictEqual(r.skipped, [D(10)]);
+  assert.strictEqual(L.alerts(s, T, 14).find(a => a.type === 'stocktake').level, 'warn');
+  assert(!L.countStock(s, k.id, [{ itemId: rope.id, qty: 1 }], T).ok); assert.strictEqual(L.openStocktake(s, T), null); // not before the day
+  const N = D(10), c = e => L.countStock(s, k.id, e, N);
+  L.checkOut(s, early.id, D(9)); const tb = { id: 'tb', itemId: tent.id, qty: 1, start: D(9), end: D(10), borrower: 'Scouts', status: 'out', returned: 0, units: [4] }; s.bookings.push(tb);
+  assert.strictEqual(L.openStocktake(s, N).id, k.id); assert(!L.finishStocktake(s, k.id, [], N).ok);
+  assert(!c([{ itemId: rope.id, qty: 5 }, { itemId: tent.id, n: 9 }]).ok); assert(!s.stocktakes[0].counts[rope.id]); // all or nothing
+  assert(c([{ itemId: rope.id, qty: 7 }, { itemId: tent.id, n: 1, loc: 'Hall' }, { itemId: tent.id, n: 2, loc: 'Shed' }]).ok); assert(c([{ itemId: tent.id, n: 2, off: true }]).ok);
+  let rep = L.stocktakeReport(s, k.id, N), row = i => rep.rows.find(x => x.id === i.id);
+  assert.strictEqual(row(rope).missing, 1); // 10 owned, 2 out, 7 found
+  assert.deepStrictEqual(row(tent).missingUnits, [2, 3]); assert.deepStrictEqual(row(tent).misplaced, [{ n: 1, loc: 'Hall' }]); assert.deepStrictEqual(rep.left.map(x => x.name), ['Pot']);
+  assert(c([{ itemId: tent.id, n: 4 }]).ok); rep = L.stocktakeReport(s, k.id, N); assert.deepStrictEqual(row(tent).outButHere, [4]); assert.strictEqual(row(tent).missing, 2);
+  assert(L.finishStocktake(s, k.id, [rope.id, tent.id], N).ok);
+  const tn = s.items[1]; assert.strictEqual(s.items[0].total, 9); assert.strictEqual(L.unitInfo(s, tn, 3).state, 'oos'); assert.strictEqual(tn.seen[1], N); assert(!tn.seen[2]);
+  assert.strictEqual(s.stocktakes[0].summary.lines.length, 2); assert(!s.stocktakes[0].counts); assert(!c([{ itemId: rope.id, qty: 1 }]).ok);
+  assert(book(pot, 1, D(11), D(11)).ok); // finished early: bookings open again
+});
 console.log(n + ' tests passed');
