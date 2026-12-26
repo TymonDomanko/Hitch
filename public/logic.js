@@ -183,6 +183,12 @@
       if (it.minLevel && have < it.minLevel) res.push({ level: 'warn', type: 'low', itemId: it.id,
         title: `Low stock: ${it.name}`, detail: st ? `${have} ready to go out (${s.inStore} in store), minimum is ${it.minLevel}` : `${s.inStore} in store, minimum is ${it.minLevel}` });
     }
+    for (const k of state.stocktakes || []) if (!k.done) {
+      const over = stocktakeOverlaps(state, k), on = k.start === k.end ? k.start : `${k.start} → ${k.end}`;
+      if (k.end < today) res.push({ level: 'warn', type: 'stocktake', title: 'Stocktake not finished', detail: `It was for ${on}. Finish the count, or delete it.` });
+      else if (k.start <= addDays(today, soonDays)) res.push({ level: over.length ? 'warn' : 'info', type: 'stocktake', title: `Stocktake ${k.start <= today ? 'is on now' : 'on ' + on}`,
+        detail: over.length ? `${over.length} booking${over.length === 1 ? '' : 's'} made earlier will still have gear away: ${[...new Set(over.map(b => b.borrower))].slice(0, 5).join(', ')}.` : 'No new bookings on those dates. Nothing is due to be away.' });
+    }
     const rank = { danger: 0, warn: 1, info: 2 };
     return res.sort((a, b) => rank[a.level] - rank[b.level]);
   }
@@ -433,6 +439,109 @@
     s.items.push(it); (Array.isArray(d.bookings) ? d.bookings : []).filter(b => b && b.itemId === it.id && !s.bookings.some(x => x.id === b.id)).forEach(b => s.bookings.push(b));
     log(s, `Restored ${it.name}`, today); return { ok: true };
   }
+  /* ---------- stocktake: a date nobody can book over, and a count of what's really there ---------- */
+  // Why these dates can't be booked ('' if they can). was = the booking being changed: one that already ran over the stocktake may stay.
+  function stocktakeBlock(s, start, end, was) {
+    const hit = (k, a, b) => a <= k.end && b >= k.start;
+    const k = (s.stocktakes || []).find(x => !x.done && hit(x, start, end) && !(was && hit(x, was.start, was.end)));
+    return k ? `There is a stocktake ${k.start === k.end ? 'on ' + k.start : 'from ' + k.start + ' to ' + k.end}, so gear can't be booked then.` : '';
+  }
+  const stocktakeOverlaps = (s, k) => s.bookings.filter(b => (b.status === 'out' || b.status === 'booked') && b.start <= k.end && b.end >= k.start);
+  function saveStocktake(s, d, today) {
+    d = d || {}; const day = /^\d{4}-\d\d-\d\d$/, start = String(d.start || ''), end = String(d.end || d.start || ''), list = s.stocktakes = s.stocktakes || [];
+    if (!day.test(start) || !day.test(end)) return { ok: false, error: 'Choose the date of the stocktake.' };
+    if (end < start) return { ok: false, error: 'End date is before the start date.' };
+    if (diffDays(start, end) > 30) return { ok: false, error: 'A stocktake can block up to a month.' };
+    let k = d.id && list.find(x => x.id === d.id);
+    if (d.id && (!k || k.done)) return { ok: false, error: 'That stocktake is finished or no longer exists.' };
+    if (end < today) return { ok: false, error: 'That date has already passed.' };
+    if (list.some(x => x !== k && !x.done && x.start <= end && x.end >= start)) return { ok: false, error: 'There is already a stocktake on those dates.' };
+    if (!k) { k = { id: uid(), counts: {} }; list.push(k); }
+    Object.assign(k, { start, end, note: String(d.note || '').trim().slice(0, 200) });
+    log(s, `Stocktake planned for ${start}${end !== start ? ' → ' + end : ''}: no new bookings then`, today); return { ok: true, id: k.id, overlaps: stocktakeOverlaps(s, k).length };
+  }
+  function deleteStocktake(s, id, today) {
+    const k = (s.stocktakes || []).find(x => x.id === id); if (!k || k.done) return { ok: false, error: 'Not found' };
+    s.stocktakes = s.stocktakes.filter(x => x !== k); log(s, `Stocktake for ${k.start} called off`, today); return { ok: true };
+  }
+  // The stocktake being counted now: the earliest unfinished one that has started.
+  const openStocktake = (s, today) => (s.stocktakes || []).filter(k => !k.done && k.start <= today).sort((a, b) => a.start.localeCompare(b.start))[0] || null;
+  // entries: { itemId, qty } counts loose gear; { itemId, n, off } ticks (or unticks) one numbered unit; { itemId, none } = none of the numbered ones are here;
+  // { itemId, clear } = not counted after all. loc = where it was found, if known. Each entry stands alone, so several people can count at once.
+  function countStock(s, id, entries, today) {
+    const k = (s.stocktakes || []).find(x => x.id === id);
+    if (!k || k.done) return { ok: false, error: 'That stocktake is finished or no longer exists.' };
+    if (k.start > today) return { ok: false, error: `Counting opens on ${k.start}.` };
+    entries = Array.isArray(entries) ? entries.slice(0, 300) : []; if (!entries.length) return { ok: false, error: 'Nothing to count.' };
+    const next = clone(k.counts || {});
+    for (const e of entries) {
+      const it = s.items.find(i => i.id === (e || {}).itemId); if (!it) return { ok: false, error: 'That item no longer exists.' };
+      if (e.clear) { delete next[it.id]; continue; }
+      const c = next[it.id] || {}, loc = String(e.loc || '').trim().slice(0, 60);
+      if (it.tracked) {
+        c.units = c.units || [];
+        if (e.none) c.units = [];
+        else {
+          const n = parseInt(e.n, 10); if (!unitOk(it, n)) return { ok: false, error: `${it.name} has no #${e.n}.` };
+          c.units = c.units.filter(x => x !== n); if (!e.off) c.units = c.units.concat(n).sort((x, y) => x - y);
+          c.at = Object.assign({}, c.at); delete c.at[n]; if (!e.off && loc) c.at[n] = loc;
+        }
+      } else {
+        const q = parseInt(e.qty, 10); if (!(q >= 0 && q <= 100000)) return { ok: false, error: `${it.name}: enter how many are there.` };
+        c.qty = q; if (loc) c.at = { 0: loc }; else delete c.at;
+      }
+      c.by = s.actor || ''; c.on = today; next[it.id] = c;
+    }
+    k.counts = next; return { ok: true };
+  }
+  // Compare the count with what should be on the shelf. Gear that is out on a booking isn't missing.
+  function stocktakeReport(s, id, today) {
+    const k = (s.stocktakes || []).find(x => x.id === id); if (!k) return null;
+    const rows = s.items.map(it => {
+      const c = (k.counts || {})[it.id], out = s.bookings.filter(b => b.itemId === it.id && b.status === 'out').reduce((a, b) => a + b.qty - (b.returned || 0), 0);
+      const expected = Math.max(0, it.total - out), r = { id: it.id, name: it.name, location: it.location || '', total: it.total, out, expected, counted: null, missing: 0, extra: 0, missingUnits: [], outButHere: [], misplaced: [] };
+      if (!c || (it.tracked ? !c.units : c.qty === undefined)) return r;
+      if (it.tracked) {
+        const seen = c.units.filter(n => n <= it.total), held = n => !!unitInfo(s, it, n).held;
+        r.counted = seen.length; r.outButHere = seen.filter(held);
+        const gone = []; for (let n = 1; n <= it.total; n++) if (!seen.includes(n) && !held(n)) gone.push(n);
+        r.missing = Math.max(0, expected - (seen.length - r.outButHere.length)); // some may be out on a booking where nobody noted the numbers
+        r.missingUnits = r.missing ? gone : [];
+      } else { r.counted = c.qty; r.missing = Math.max(0, expected - c.qty); r.extra = Math.max(0, c.qty - expected); }
+      for (const [n, loc] of Object.entries(c.at || {})) if (it.location && loc.toLowerCase() !== it.location.toLowerCase()) r.misplaced.push({ n: +n, loc });
+      return r;
+    });
+    const done = rows.filter(r => r.counted !== null);
+    return { rows, counted: done.length, left: rows.filter(r => r.counted === null), problems: done.filter(r => r.missing || r.extra || r.outButHere.length || r.misplaced.length) };
+  }
+  // Finish: keep a summary, remember when each thing was last seen, and (for the item ids in fix) correct the records:
+  // loose gear gets the quantity that was counted, numbered units that weren't found go out of service as missing.
+  function finishStocktake(s, id, fix, today) {
+    const k = (s.stocktakes || []).find(x => x.id === id); if (!k || k.done) return { ok: false, error: 'That stocktake is finished or no longer exists.' };
+    const rep = stocktakeReport(s, id, today); if (!rep.counted) return { ok: false, error: 'Nothing has been counted yet.' };
+    fix = new Set(Array.isArray(fix) ? fix : []); const lines = [];
+    for (const r of rep.problems) {
+      const it = s.items.find(i => i.id === r.id), bits = []; let fixed = '';
+      if (r.missing) bits.push(`${r.missing} missing${r.missingUnits.length ? ` (${r.missing < r.missingUnits.length ? 'from ' : ''}${r.missingUnits.map(n => '#' + n).join(', ')})` : ''}`);
+      if (r.extra) bits.push(`${r.extra} more than expected`);
+      if (r.outButHere.length) bits.push(`${r.outButHere.map(n => '#' + n).join(', ')} here but still marked as out`);
+      if (r.misplaced.length) bits.push(`found somewhere else: ${r.misplaced.map(m => (m.n ? '#' + m.n + ' ' : '') + 'in ' + m.loc).join(', ')}`);
+      if (fix.has(it.id) && it.tracked && r.missing && r.missing === r.missingUnits.length) {
+        const add = r.missingUnits.filter(n => !unitInfo(s, it, n).blocking.length);
+        add.forEach(n => it.issues.push({ id: uid(), qty: 1, unit: n, note: 'Missing at stocktake', date: today, resolved: false, functional: false, by: s.actor || '' }));
+        fixed = 'marked as missing';
+      } else if (fix.has(it.id) && !it.tracked && (r.missing || r.extra) && r.counted + r.out >= 1) {
+        fixed = `quantity changed from ${it.total} to ${r.counted + r.out}`; it.total = r.counted + r.out;
+      }
+      lines.push({ name: it.name, location: r.location, expected: r.expected, counted: r.counted, note: bits.join('; '), fixed });
+    }
+    for (const it of s.items) { const c = (k.counts || {})[it.id]; if (!c) continue;
+      if (it.tracked) { if ((c.units || []).length) { it.seen = Object.assign({}, it.seen); c.units.forEach(n => { it.seen[n] = c.on; }); } } else if (c.qty > 0) it.seen = { 0: c.on }; }
+    k.done = today; k.by = s.actor || ''; k.summary = { items: s.items.length, counted: rep.counted, left: rep.left.map(r => r.name).slice(0, 300), lines: lines.slice(0, 300) }; delete k.counts;
+    const old = s.stocktakes.filter(x => x.done).slice(0, -10); s.stocktakes = s.stocktakes.filter(x => !old.includes(x)); // the last ten are kept
+    log(s, `Stocktake finished: ${rep.counted} of ${s.items.length} items counted, ${lines.length} to look at`, today); return { ok: true, id: k.id, problems: lines.length };
+  }
+
   function createBookingRaw(s, d, today) {
     const it = s.items.find(i => i.id === d.itemId);
     if (!it) return { ok: false, error: 'Choose an item.' };
@@ -452,6 +561,7 @@
       if (!borrower) return { ok: false, error: 'That patrol or event no longer exists.' };
     }
     if (!borrower) return { ok: false, error: 'Who is borrowing it?' };
+    { const k = stocktakeBlock(s, d.start, d.end); if (k) return { ok: false, error: k }; }
     const driver = String(d.driver || '').trim().slice(0, 60);
     if (it.needsDriver && !driver) return { ok: false, error: `${it.name} needs a named ${DRIVER.toLowerCase()}.` };
     const av = available(it, s.bookings, d.start, d.end, today);
@@ -549,6 +659,7 @@
     for (const b of bs) {
       const it = s.items.find(i => i.id === b.itemId), label = `${it ? it.name : 'Item'} for ${b.borrower}`;
       if (newEnd < b.start) return { ok: false, error: `${label}: the new return date is before it starts (${b.start}).` };
+      { const k = stocktakeBlock(s, b.start, newEnd, b); if (k) return { ok: false, error: `${label}: ${k}` }; }
       if (newEnd > b.end && it) {
         const need = b.status === 'out' ? b.qty - (b.returned || 0) : b.qty;
         const av = available(it, s.bookings, b.start, newEnd, today, b.id);
@@ -623,6 +734,7 @@
   // A single booking for an item that needs others books those too.
   function createBooking(s, d, today) {
     const it = s.items.find(i => i.id === d.itemId), qty = parseInt(d.qty, 10);
+    if (d.repeat) return createBookings(s, Object.assign({}, d, { lines: [{ itemId: d.itemId, qty: d.qty, states: d.states }] }), today);
     if (!it || !needsOf(s, it).length || !(qty >= 1)) return createBookingRaw(s, d, today);
     const r = createBookings(s, Object.assign({}, d, { lines: [{ itemId: it.id, qty, states: d.states }] }), today);
     return r.ok ? { ok: true, booking: r.bookings.find(b => b.itemId === it.id), bookings: r.bookings } : r;
@@ -658,7 +770,51 @@
   }
   // Book several items at once for the same who/when. All-or-nothing: if any line can't be
   // satisfied nothing is booked. d = { assign|borrower, start, end, purpose, lines: [{itemId, qty, states}], extraStates: { 'rootItemId>itemId': states } }
+  // d.repeat = { every: 7 | 14 | 28 (days), until: last date one may start, skip: leave out dates that aren't free }
+  const EVERY = { 7: 'every week', 14: 'every 2 weeks', 28: 'every 4 weeks' };
+  function repeatDates(start, end, rep) {
+    const every = parseInt((rep || {}).every, 10), until = String((rep || {}).until || ''), day = /^\d{4}-\d\d-\d\d$/;
+    if (!EVERY[every]) return { ok: false, error: 'Choose how often it repeats.' };
+    if (!day.test(start || '') || !day.test(end || '')) return { ok: false, error: 'Choose start and end dates.' };
+    if (end < start) return { ok: false, error: 'End date is before the start date.' };
+    if (!day.test(until)) return { ok: false, error: 'Choose the date the repeats stop.' };
+    if (until > addDays(start, 366)) return { ok: false, error: 'Repeats can run for up to a year.' };
+    if (diffDays(start, end) >= every) return { ok: false, error: `Each booking has to finish before the next one starts, so it can be at most ${every} days long.` };
+    const dates = []; for (let k = 0; addDays(start, k * every) <= until; k++) dates.push({ start: addDays(start, k * every), end: addDays(end, k * every) });
+    return dates.length > 1 ? { ok: true, dates, every } : { ok: false, error: `Nothing would repeat: the next one would start on ${addDays(start, every)}, after the date the repeats stop.` };
+  }
+  function createRepeat(s, d, today) {
+    if (d.assign && (d.assign.type === 'event' || d.assign.type === 'eventPatrol')) return { ok: false, error: 'Repeats are for patrols and people. An event has its own dates.' };
+    const rd = repeatDates(d.start, d.end, d.repeat); if (!rd.ok) return rd;
+    const plan = planLines(s, d.lines); if (!plan.ok) return plan;
+    if (plan.explicit.concat(plan.extra).length * rd.dates.length > 500) return { ok: false, error: 'That is too many bookings in one go. Choose an earlier stop date, or fewer items.' };
+    // Each date is tried on a small copy holding only the gear involved, so a year of repeats stays quick.
+    const ids = new Set(plan.explicit.concat(plan.extra).map(l => l.itemId));
+    const mini = { items: s.items.filter(i => ids.has(i.id)), bookings: s.bookings.filter(b => ids.has(b.itemId) && (b.status === 'booked' || b.status === 'out')), patrols: s.patrols, events: s.events, stocktakes: s.stocktakes, settings: s.settings, log: [], actor: s.actor, actorRole: s.actorRole };
+    const at = (x, first) => Object.assign({}, d, x, { repeat: null, checkOut: first && d.checkOut });
+    const good = [], bad = [];
+    rd.dates.forEach((x, k) => { const r = createBookings(clone(mini), at(x, !k), today); if (r.ok) good.push(x); else bad.push(Object.assign({ error: r.error }, x)); });
+    if (!good.length || (d.checkOut && bad.length && bad[0].start === d.start)) return { ok: false, error: bad[0].error };
+    const short = x => parse(x.start).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
+    if (bad.length && !d.repeat.skip) return { ok: false, error: `${bad.length} of the ${rd.dates.length} dates can't be booked: ${bad.slice(0, 6).map(short).join(', ')}${bad.length > 6 ? '…' : ''} (${bad[0].error.replace(/\.$/, '')}). Tick "Skip dates that aren't free" to book the rest.` };
+    const series = uid(), out = [], keep = s.log; let n = 0;
+    s.log = []; // one line in the activity log, not one for every date
+    for (const x of good) { const r = createBookings(x.start === d.start ? s : Object.assign(mini, { bookings: [] }), at(x, x.start === d.start), today); if (x.start !== d.start) s.bookings.push(...r.bookings); r.bookings.forEach(b => { b.series = series; b.every = rd.every; }); out.push(...r.bookings); n++; }
+    s.log = keep;
+    log(s, `Booked ${plan.explicit.map(l => `${l.qty}× ${s.items.find(i => i.id === l.itemId).name}`).join(', ')} for ${out[0].borrower}, ${EVERY[rd.every]}, ${n} times (${good[0].start} → ${good[n - 1].end})${d.checkOut ? '; the first is checked out' : ''}`, today);
+    return { ok: true, count: out.length, bookings: out, dates: n, skipped: bad.map(x => x.start) };
+  }
+  // Cancel this booking and every later one in the same repeat (only the ones not collected yet, and only your own unless you're an admin).
+  function cancelSeries(s, id, today) {
+    const b = s.bookings.find(x => x.id === id), mine = x => !s.actorRole || s.actorRole === 'admin' || (x.createdBy && x.createdBy === s.actor);
+    if (!b || !b.series || b.status !== 'booked') return { ok: false, error: 'Only repeating bookings not yet collected can be cancelled this way.' };
+    if (!mine(b)) return { ok: false, error: 'You can only cancel bookings you made. Ask an admin to cancel this one.' };
+    const all = s.bookings.filter(x => x.series === b.series && x.status === 'booked' && x.start >= b.start && mine(x));
+    all.forEach(x => { x.status = 'cancelled'; x.cancelledOn = today; });
+    log(s, `Cancelled ${all.length} repeat booking${all.length === 1 ? '' : 's'} for ${b.borrower} from ${b.start}`, today); return { ok: true, count: all.length, ids: all.map(x => x.id) };
+  }
   function createBookings(s, d, today) {
+    if (d.repeat) return createRepeat(s, d, today);
     const plan = planLines(s, d.lines); if (!plan.ok) return plan;
     const { explicit, extra } = plan, all = explicit.concat(extra);
     for (const e of extra) e.states = (d.extraStates || {})[e.root.itemId + '>' + e.itemId];
@@ -725,6 +881,7 @@
         qty = parseInt(d.qty, 10); if (!(qty >= 1)) return { ok: false, error: 'Quantity must be at least 1.' };
         root = qty / (b.ratio || 1); if (!Number.isInteger(root)) return { ok: false, error: `That quantity doesn't fit the bundle – it needs a multiple of ${b.ratio}.` };
       }
+      { const k = stocktakeBlock(st, start, end, b); if (k) return { ok: false, error: k }; }
       let borrower = b.borrower, assign = b.assign || null;
       if (!out) {
         borrower = (d.borrower || '').trim(); assign = null;
@@ -743,7 +900,7 @@
       for (const x of group) { const xi = st.items.find(i => i.id === x.itemId); if (xi && xi.needsDriver && !driver && d.driver !== undefined) return { ok: false, error: `${xi.name} needs a named ${DRIVER.toLowerCase()}.` }; }
       for (const x of group) { // a numbered unit already on the booking must stay registered / in date until the new end
         const xi = st.items.find(i => i.id === x.itemId);
-        for (const n of x.units || []) { const ex = expiredReqs(xi, n, end); if (ex.length) return { ok: false, error: `${unitName(xi, n)}: ${ex[0].name} runs out on ${ex[0].date}, before ${end}. Renew it first, or choose an earlier date.` }; }
+        for (const n of (x.units || []).filter(u => !(x.back || []).includes(u))) { const ex = expiredReqs(xi, n, end); if (ex.length) return { ok: false, error: `${unitName(xi, n)}: ${ex[0].name} runs out on ${ex[0].date}, before ${end}. Renew it first, or choose an earlier date.` }; }
       }
       for (const x of group) {
         const it = st.items.find(i => i.id === x.itemId), need = x.status === 'out' ? x.qty - (x.returned || 0) : root * (x.ratio || 1);
@@ -799,9 +956,16 @@
     const seen = new Set(), list = [];
     for (const e of (entries || []).slice(0, 200)) { const o = typeof e === 'string' ? { id: e } : e; if (o && !seen.has(o.id)) { seen.add(o.id); list.push(o); } }
     if (!list.length) return { ok: false, error: 'Choose at least one booking.' };
+    // units = the numbers that were scanned; the first one checks the booking out, the rest are added to it
+    const run = (st, e) => {
+      const units = Array.isArray(e.units) ? e.units.slice(0, 200) : [];
+      if (!units.length) return checkOut(st, e.id, e.states || null, today);
+      for (const n of units) { const r = scanCheckOut(st, e.id, n, e.states || null, today); if (!r.ok) return r; }
+      return { ok: true };
+    };
     const trial = clone(s);
-    for (const e of list) { const r = checkOut(trial, e.id, e.states || null, today); if (!r.ok) return { ok: false, error: `${who(s, e.id)}: ${r.error}` }; }
-    for (const e of list) checkOut(s, e.id, e.states || null, today);
+    for (const e of list) { const r = run(trial, e); if (!r.ok) return { ok: false, error: `${who(s, e.id)}: ${r.error}` }; }
+    for (const e of list) run(s, e);
     return { ok: true, count: list.length };
   }
   // entries = [{ id, qty, damaged: [{qty, note}] }]. All-or-nothing.
@@ -815,7 +979,7 @@
     for (const e of entries) flagged += returnBooking(s, e.id, e, today).flagged || 0;
     return { ok: true, count: entries.length, flagged };
   }
-  // r = { qty, damaged: [{qty, note}], note }
+  // r = { qty, damaged: [{qty, note}], note, units: [numbers that were scanned back in] }
   function returnBooking(s, id, r, today) {
     const b = s.bookings.find(x => x.id === id);
     if (!b || b.status !== 'out') return { ok: false, error: 'Nothing is out on this booking.' };
@@ -823,6 +987,14 @@
     const left = b.qty - (b.returned || 0);
     const qty = parseInt(r.qty, 10);
     if (!(qty >= 1 && qty <= left)) return { ok: false, error: `Return between 1 and ${left}.` };
+    const units = [...new Set((Array.isArray(r.units) ? r.units : []).map(n => parseInt(n, 10)))];
+    for (const n of units) {
+      if (!unitOk(it, n)) return { ok: false, error: 'That item is not tracked one by one, or that number does not exist.' };
+      if ((b.back || []).includes(n)) return { ok: false, error: `${unitName(it, n)} has already been returned.` };
+      const h = unitInfo(s, it, n).held; if (h && h !== b) return { ok: false, error: `${unitName(it, n)} is out with ${h.borrower}, not ${b.borrower}.` };
+      if (!h && new Set((b.units || []).concat(units)).size > b.qty) return { ok: false, error: `${unitName(it, n)} isn't on ${b.borrower}'s booking.` };
+    }
+    if (units.length > qty) return { ok: false, error: `${units.length} were scanned but only ${qty} are being returned.` };
     // checklist: each line is answered 'pass' or 'fail' (true counts as pass, for older clients)
     const lines = checklistLines(it), norm = v => (v === true || v === 'pass') ? 'pass' : v === 'fail' ? 'fail' : '';
     const res = lines.map((_, i) => norm((Array.isArray(r.checks) ? r.checks : [])[i]));
@@ -841,8 +1013,10 @@
       if (sum !== qty) return { ok: false, error: `Say the state of each of the ${qty} coming back (${names.join(' / ')}) – ${sum} of ${qty} given.` };
     }
     b.returned = (b.returned || 0) + qty;
+    if (units.length) { b.units = [...new Set((b.units || []).concat(units))].sort((x, y) => x - y); b.back = (b.back || []).concat(units); }
     if (b.returned >= b.qty) { b.status = 'returned'; b.returnedAt = today; }
-    bad.forEach((d, i) => it.issues.push({ id: uid(), qty: parseInt(d.qty, 10),
+    bad.forEach((d, i) => it.issues.push({ id: uid(), qty: parseInt(d.qty, 10), ...(units.length === 1 && qty === 1 ? { unit: units[0] } : {}), // we know exactly which one is damaged
+     
       note: [i === 0 && failed.length ? 'Failed: ' + failed.join(', ') : '', (d.note || '').trim()].filter(Boolean).join(' – '),
       date: today, bookingId: b.id, by: b.borrower, resolved: false, functional: isFunc(d.functional) }));
     if (names.length) { (b.stateLog = b.stateLog || []).push({ date: today, qty, states: sts }); const lv = Object.assign({}, it.levels || {}); Object.entries(sts).forEach(([k, v]) => { lv[k] = (parseInt(lv[k], 10) || 0) + v; }); it.levels = lv; }
@@ -977,7 +1151,7 @@
   }
   const unitOk = (it, n) => it && it.tracked && Number.isInteger(n) && n >= 1 && n <= it.total;
   function unitInfo(s, it, n) {
-    const held = s.bookings.find(b => b.itemId === it.id && b.status === 'out' && (b.units || []).includes(n));
+    const held = s.bookings.find(b => b.itemId === it.id && b.status === 'out' && (b.units || []).includes(n) && !(b.back || []).includes(n));
     const issues = (it.issues || []).filter(i => !i.resolved && i.unit === n), blocking = issues.filter(i => !i.functional);
     return { held: held || null, issues, blocking, state: blocking.length ? 'oos' : held ? 'out' : 'store' };
   }
@@ -991,17 +1165,21 @@
     it.issues.push({ id: uid(), qty: 1, unit: n, note: note.slice(0, 200), date: today, resolved: false, functional: isFunc(functional), by: s.actor || '' });
     log(s, `${isFunc(functional) ? 'Needs maintenance (still usable)' : 'Issue reported'}: ${unitName(it, n)} – ${note}`, today); return { ok: true };
   }
+  // Why this exact unit can't go out on this booking ('' if it can).
+  function unitProblem(s, it, n, b, today) {
+    const info = unitInfo(s, it, n), ex = expiredReqs(it, n, b.end < today ? today : b.end);
+    if (info.blocking.length) return `${unitName(it, n)} is out of service: ${info.blocking[0].note || 'problem reported'}.`;
+    if (ex.length) return `${unitName(it, n)}: ${ex[0].name} ${ex[0].date < today ? 'expired' : 'runs out'} on ${ex[0].date}, so it can't be used for this booking.`;
+    if (info.held) return `${unitName(it, n)} is already out with ${info.held.borrower}.`;
+    return (b.units || []).includes(n) ? `${unitName(it, n)} is already on this booking.` : '';
+  }
   // Scan a unit's QR code to check it out for a booking (checks the booking out first if it is still waiting) or add it to one already out.
   function scanCheckOut(s, bookingId, n, states, today) {
     if (today === undefined && typeof states === 'string') { today = states; states = null; }
     const b = s.bookings.find(x => x.id === bookingId), it = b && s.items.find(i => i.id === b.itemId); n = parseInt(n, 10);
     if (!b || (b.status !== 'booked' && b.status !== 'out')) return { ok: false, error: 'That booking is not waiting or out.' };
     if (!unitOk(it, n)) return { ok: false, error: 'That item is not tracked one by one, or that number does not exist.' };
-    const info = unitInfo(s, it, n);
-    if (info.blocking.length) return { ok: false, error: `${unitName(it, n)} is out of service: ${info.blocking[0].note || 'problem reported'}.` };
-    { const ex = expiredReqs(it, n, b.end < today ? today : b.end); if (ex.length) return { ok: false, error: `${unitName(it, n)}: ${ex[0].name} ${ex[0].date < today ? 'expired' : 'runs out'} on ${ex[0].date}, so it can't be used for this booking.` }; }
-    if (info.held) return { ok: false, error: `${unitName(it, n)} is already out with ${info.held.borrower}.` };
-    if ((b.units || []).includes(n)) return { ok: false, error: `${unitName(it, n)} is already on this booking.` };
+    const pr = unitProblem(s, it, n, b, today); if (pr) return { ok: false, error: pr };
     if ((b.units || []).length >= b.qty) return { ok: false, error: `All ${b.qty} units for ${b.borrower} are already scanned.` };
     if (b.status === 'booked') { const r = checkOut(s, b.id, states || null, today); if (!r.ok) return r; }
     b.units = (b.units || []).concat(n).sort((x, y) => x - y);
@@ -1015,12 +1193,48 @@
     log(s, `${unitLabel(it, is)} marked ${is.functional ? 'functional (still usable)' : 'non-functional (out of service)'}`, today); return { ok: true };
   }
   const unitLabel = (it, is) => is.unit ? unitName(it, is.unit) : `${is.qty}× ${it.name}`;
-  function resolveIssue(s, itemId, issueId, note, today) {
+  // '' = not given; otherwise dollars and cents ("$1,200.50" is fine). NaN if it isn't a sensible amount.
+  function parseCost(v) {
+    if (v == null || String(v).trim() === '') return null;
+    const t = String(v).replace(/[$,\s]/g, ''), n = /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
+    return n <= 1000000 ? Math.round(n * 100) / 100 : NaN;
+  }
+  const BAD_COST = { ok: false, error: 'Enter the cost as an amount, like 45 or 45.50.' };
+  // Add or correct what a repair cost after it was marked fixed (the invoice often turns up later).
+  function setRepairCost(s, itemId, issueId, cost, today) {
+    const it = s.items.find(i => i.id === itemId), is = it && it.issues.find(i => i.id === issueId);
+    if (!is || !is.resolved) return { ok: false, error: 'Not found' };
+    const c = parseCost(cost); if (Number.isNaN(c)) return BAD_COST;
+    if (c === null) delete is.cost; else is.cost = c;
+    log(s, `Repair cost for ${unitLabel(it, is)} ${c === null ? 'removed' : 'set to $' + c.toFixed(2)}`, today); return { ok: true };
+  }
+  const repairCost = it => Math.round((it.issues || []).reduce((a, i) => a + (i.resolved && i.cost || 0), 0) * 100) / 100;
+  // What repairs have cost: per item (in the period, and ever), and whether that is more than the thing is worth.
+  function repairReport(state, today, days) {
+    days = Math.min(730, Math.max(7, parseInt(days, 10) || 90)); const from = addDays(today, -(days - 1)), items = [], repairs = [];
+    for (const it of state.items) {
+      let spent = 0; const per = {};
+      for (const i of it.issues || []) {
+        if (!i.resolved) continue; const on = i.resolvedOn || i.date;
+        if (on >= from) { spent += i.cost || 0; repairs.push({ itemId: it.id, id: i.id, label: unitLabel(it, i), date: on, note: i.note || '', fix: i.fix || '', cost: typeof i.cost === 'number' ? i.cost : null }); }
+        if (i.unit && i.cost) per[i.unit] = (per[i.unit] || 0) + i.cost;
+      }
+      const all = repairCost(it); if (!all) continue;
+      const each = typeof it.value === 'number' && it.value > 0 ? it.value : 0;
+      items.push({ id: it.id, name: it.name, spent: Math.round(spent * 100) / 100, all, worth: each * it.total,
+        over: !!each && all >= each * it.total, overUnits: each && it.total > 1 ? Object.keys(per).filter(n => per[n] >= each).map(Number) : [] });
+    }
+    items.sort((a, b) => b.spent - a.spent || b.all - a.all); repairs.sort((a, b) => b.date.localeCompare(a.date));
+    return { items, repairs, spent: Math.round(items.reduce((a, r) => a + r.spent, 0) * 100) / 100 };
+  }
+  function resolveIssue(s, itemId, issueId, note, cost, today) {
+    if (today === undefined) { today = cost; cost = null; } // older callers: no cost
     const it = s.items.find(i => i.id === itemId); const is = it && it.issues.find(i => i.id === issueId);
     if (!is) return { ok: false, error: 'Not found' };
-    is.resolved = true; is.resolvedOn = today; is.fix = (note || '').trim();
-    it.history.unshift({ date: today, text: `Fixed ${is.qty}×: ${is.note || 'issue'}${is.fix ? ' → ' + is.fix : ''}` });
-    log(s, `Repaired ${is.qty}× ${it.name}`, today); return { ok: true };
+    const c = parseCost(cost); if (Number.isNaN(c)) return BAD_COST;
+    is.resolved = true; is.resolvedOn = today; is.fix = (note || '').trim(); if (c !== null) is.cost = c;
+    it.history.unshift({ date: today, issueId: is.id, text: `Fixed ${is.qty}×: ${is.note || 'issue'}${is.fix ? ' → ' + is.fix : ''}` });
+    log(s, `Repaired ${unitLabel(it, is)}${c ? ` ($${c.toFixed(2)})` : ''}`, today); return { ok: true };
   }
   function addTask(s, itemId, name, everyDays, today) {
     const it = s.items.find(i => i.id === itemId); everyDays = parseInt(everyDays, 10);
@@ -1136,6 +1350,11 @@
     createBookings(s, { lines: [{ itemId: ruck.id, qty: 4 }, { itemId: dome.id, qty: 2 }, { itemId: fak.id, qty: 1 }], start: a(28), end: a(30), borrower: 'Eagles', purpose: 'Patrol hike', assign: { type: 'patrol', patrolId: eagles.id } }, a(-1));
     // a booking that brings its bundle: sleeping bags and their liners
     createBookings(s, { lines: [{ itemId: sleep.id, qty: 6 }], start: a(8), end: a(10), borrower: 'Cubs', purpose: 'Sleepover' }, a(-1));
+    // a weekly booking, repair costs (one tent has cost more than it's worth), and a stocktake coming up
+    createBooking(s, { itemId: gaz.id, qty: 1, start: a(7), end: a(7), borrower: 'Joeys', purpose: 'Tuesday nights', repeat: { every: 7, until: a(63), skip: true } }, a(-1));
+    reportUnitIssue(s, dome.id, 2, 'Two broken poles', a(-150)); resolveIssue(s, dome.id, dome.issues[dome.issues.length - 1].id, 'New pole set', 95, a(-140));
+    reportUnitIssue(s, dome.id, 2, 'Zip failed', a(-45)); resolveIssue(s, dome.id, dome.issues[dome.issues.length - 1].id, 'Zip replaced by the sail maker', 165, a(-30));
+    saveStocktake(s, { start: a(33), end: a(34), note: 'Yearly count. Please leave everything in its place.' }, t);
     // stock below its minimum, so the low-stock warning shows
     reportIssue(s, fak.id, 3, 'Out of date dressings, needs restocking', a(-2));
     // somebody other than the booker is responsible for some bookings
@@ -1151,7 +1370,7 @@
     return s;
   }
 
-  const api = { importItems, renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, expiredReqs, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, parseStates, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, companions, maxBookable, checklistLines, FAR, toISO, parse, addDays, diffDays, uid, newState, oos, holding, peak, available, stock,
+  const api = { stocktakeBlock, stocktakeOverlaps, saveStocktake, deleteStocktake, openStocktake, countStock, stocktakeReport, finishStocktake, repeatDates, createRepeat, cancelSeries, unitProblem, parseCost, setRepairCost, repairCost, repairReport, importItems, renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, expiredReqs, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, parseStates, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, companions, maxBookable, checklistLines, FAR, toISO, parse, addDays, diffDays, uid, newState, oos, holding, peak, available, stock,
     overdueReminder, taskDue, maintenanceList, alerts, saveItem, deleteItem, createBooking, createBookings, cancelBooking, editBooking, checkOut, checkOutMany, returnMany,
     returnBooking, reportIssue, resolveIssue, setIssueFunctional, addTask, deleteTask, completeTask,
     savePatrol, deletePatrol, saveEvent, deleteEvent, saveEventPatrol, deleteEventPatrol, moveEventReturn, labelFor, membersFor, parseMembers };

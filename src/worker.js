@@ -17,10 +17,10 @@ function same(a, b) { if (a.length !== b.length) return false; let r = 0; for (l
 const RANK = { viewer: 0, leader: 1, admin: 2 };
 // operation -> minimum role
 const OPS = {
-  importItems: 'admin', renewRegos: 'leader', saveItem: 'leader', createBooking: 'leader', createBookings: 'leader', checkOutMany: 'leader', returnMany: 'leader', cancelBooking: 'leader', editBooking: 'leader', setResponsible: 'leader', saveUnit: 'leader', checkOut: 'leader', returnBooking: 'leader',
+  importItems: 'admin', renewRegos: 'leader', saveItem: 'leader', createBooking: 'leader', createBookings: 'leader', checkOutMany: 'leader', returnMany: 'leader', cancelBooking: 'leader', cancelSeries: 'leader', setRepairCost: 'leader', editBooking: 'leader', setResponsible: 'leader', saveUnit: 'leader', checkOut: 'leader', returnBooking: 'leader',
   reportIssue: 'leader', reportUnitIssue: 'leader', setLevels: 'leader', moveState: 'leader', scanCheckOut: 'leader', resolveIssue: 'leader', setIssueFunctional: 'leader', addTask: 'leader', deleteTask: 'leader', completeTask: 'leader',
   saveKit: 'leader', deleteKit: 'leader', savePatrol: 'leader', deletePatrol: 'leader', saveEvent: 'leader', deleteEvent: 'leader', saveEventPatrol: 'leader', moveEventReturn: 'leader', deleteEventPatrol: 'leader',
-  deleteItem: 'admin', setReadyWarn: 'admin', setExpiryWarn: 'admin', saveTeam: 'admin', deleteTeam: 'admin', restoreItem: 'admin', undoCancel: 'leader', replaceState: 'admin',
+  deleteItem: 'admin', setReadyWarn: 'admin', setExpiryWarn: 'admin', saveTeam: 'admin', deleteTeam: 'admin', restoreItem: 'admin', undoCancel: 'leader', replaceState: 'admin', saveStocktake: 'admin', deleteStocktake: 'admin', finishStocktake: 'admin', countStock: 'leader',
 };
 const MAX_JSON = 1800000; // D1 rows are limited to 2 MB
 const DEMO_MAX_JSON = 400000; // the public demo is kept small
@@ -131,7 +131,7 @@ async function applyOp(env, user, op, args, today) {
       if (!n || !Array.isArray(n.items) || !Array.isArray(n.bookings) || ![...n.items, ...n.bookings].every(x => x && typeof x === 'object' && !Array.isArray(x))) return fail('That is not a valid backup.');
       state.items = n.items; state.bookings = n.bookings;
       state.patrols = Array.isArray(n.patrols) ? n.patrols : []; state.events = Array.isArray(n.events) ? n.events : []; state.log = Array.isArray(n.log) ? n.log.slice(0, 500) : []; state.trimmed = Array.isArray(n.log) ? n.log.slice(500).filter(e => e && typeof e === 'object') : [];
-      state.actor = user.name; res = { ok: true };
+      state.stocktakes = Array.isArray(n.stocktakes) ? n.stocktakes : []; state.actor = user.name; res = { ok: true };
       state.log.unshift({ t: today, msg: 'Data replaced (import/reset)', who: user.name });
     } else {
       state.actor = user.name; state.actorRole = user.role;
