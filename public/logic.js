@@ -370,7 +370,11 @@
     it.levels = lv; log(s, `Counted ${it.name} in store: ${Object.entries(lv).map(([k, v]) => `${v} ${k}`).join(', ') || 'none recorded'}`, today); return { ok: true };
   }
   const checklistLines = it => String((it && it.checklist) || '').split('\n').map(x => x.trim()).filter(Boolean);
+  // Admins change any item, leaders only the ones they added themselves (items from before this was recorded have no addedBy).
+  const NOT_YOURS = { ok: false, error: 'You can only change items you added. Ask an admin to change this one.' };
+  const mayEditItem = (s, it, who = s.actor, role = s.actorRole) => !role || role === 'admin' || !!(role === 'leader' && it && it.addedBy && it.addedBy === who);
   function saveItem(s, data, today) {
+    if (data.id && !mayEditItem(s, s.items.find(i => i.id === data.id))) return NOT_YOURS;
     const name = (data.name || '').trim();
     if (!name) return { ok: false, error: 'Give the item a name.' };
     if (nameTaken(s, name, data.id)) return { ok: false, error: 'An item with that name already exists.' };
@@ -390,7 +394,7 @@
       if (total < away) return { ok: false, error: `${away} ${it.name} ${away === 1 ? 'is' : 'are'} out right now, so the quantity can't be less than that.` };
       if (it.tracked && total < top) return { ok: false, error: `${unitName(it, top)} is out right now, so the quantity can't be less than ${top}. Return it first.` };
     }
-    if (!it) { it = { id: uid(), issues: [], tasks: [], history: [] }; s.items.push(it); log(s, `Added ${name} (×${total})`, today); }
+    if (!it) { it = { id: uid(), issues: [], tasks: [], history: [], addedBy: s.actor || '' }; s.items.push(it); log(s, `Added ${name} (×${total})`, today); }
     const kind = data.kind === 'trailer' || data.kind === 'boat' ? data.kind : ''; // trailers and boats are always numbered, always need a driver, and carry a Rego expiry
     // canoes and sailing boats don't need registering, motorboats and trailers do (only boats can be marked unregistered)
     const noRego = kind === 'boat' && (data.noRego === undefined ? !!it.noRego : data.noRego === true || data.noRego === 'on' || data.noRego === 'true');
@@ -407,6 +411,9 @@
       it.readyStates = want.length >= names.length ? [] : want; }
     if (data.bundle) { it.bundle = String(data.bundle).trim().replace(/\s+/g, ' ').slice(0, 40); migrateBundles(s); } // old-style input
     if (Array.isArray(data.needs)) setNeeds(s, it, data.needs);
+    if (Array.isArray(data.units)) for (let k = 0; k < Math.min(it.total, data.units.length); k++) { // rego number, VIN and expiry typed on the same form
+      const r = saveUnit(s, it.id, k + 1, Object.assign({ note: ((it.units || {})[k + 1] || {}).note }, data.units[k]), today); if (!r.ok) return r;
+    }
     return { ok: true, item: it };
   }
   // What the equipment cost: per-item value x quantity owned. Items with no value entered are counted separately.
@@ -1119,6 +1126,7 @@
   function saveUnit(s, itemId, n, d, today) {
     const it = s.items.find(i => i.id === itemId); n = parseInt(n, 10);
     if (!unitOk(it, n)) return { ok: false, error: 'That item is not tracked one by one, or that number does not exist.' };
+    if (!mayEditItem(s, it)) return NOT_YOURS;
     d = d || {}; const dates = {};
     for (const r of it.requirements || []) {
       const v = String((d.dates || {})[r] || '').trim();
@@ -1156,6 +1164,16 @@
   function teamAccess(s, name) {
     const mine = (s.teams || []).filter(t => (t.members || []).includes(name));
     return { teams: mine, mates: new Set(mine.flatMap(t => t.members)), maintenance: mine.some(t => t.maintenance) };
+  }
+  // Looking after repairs and regular tasks is for admins and leaders in a team that has Maintenance. (Any leader can report a problem.)
+  const NO_MAINT = { ok: false, error: 'Only an admin, or a leader in a maintenance team, can do that.' };
+  const mayMaintain = s => !s.actorRole || s.actorRole === 'admin' || teamAccess(s, s.actor).maintenance;
+  // What a viewer (often a parent) is sent: no activity log, patrol members, teams, stocktake results, or what things are worth or cost to repair.
+  function forViewer(s) {
+    const noMembers = p => Object.assign({}, p, { members: [] });
+    return Object.assign({}, s, { log: [], teams: [], patrols: (s.patrols || []).map(noMembers), events: (s.events || []).map(e => Object.assign({}, e, { patrols: (e.patrols || []).map(noMembers) })),
+      stocktakes: (s.stocktakes || []).filter(k => !k.done).map(k => ({ id: k.id, start: k.start, end: k.end, note: k.note })),
+      items: s.items.map(({ value, purchased, ...it }) => Object.assign(it, { issues: (it.issues || []).map(({ cost, ...is }) => is) })) });
   }
   function setExpiryWarn(s, early, late, today) {
     early = parseInt(early, 10); late = parseInt(late, 10);
@@ -1202,6 +1220,7 @@
   }
   // Change an open issue between "still usable" and "out of service".
   function setIssueFunctional(s, itemId, issueId, functional, today) {
+    if (!mayMaintain(s)) return NO_MAINT;
     const it = s.items.find(i => i.id === itemId), is = it && it.issues.find(i => i.id === issueId);
     if (!is || is.resolved) return { ok: false, error: 'Not found' };
     is.functional = isFunc(functional);
@@ -1217,6 +1236,7 @@
   const BAD_COST = { ok: false, error: 'Enter the cost as an amount, like 45 or 45.50.' };
   // Add or correct what a repair cost after it was marked fixed (the invoice often turns up later).
   function setRepairCost(s, itemId, issueId, cost, today) {
+    if (!mayMaintain(s)) return NO_MAINT;
     const it = s.items.find(i => i.id === itemId), is = it && it.issues.find(i => i.id === issueId);
     if (!is || !is.resolved) return { ok: false, error: 'Not found' };
     const c = parseCost(cost); if (Number.isNaN(c)) return BAD_COST;
@@ -1243,6 +1263,7 @@
     return { items, repairs, spent: Math.round(items.reduce((a, r) => a + r.spent, 0) * 100) / 100 };
   }
   function resolveIssue(s, itemId, issueId, note, cost, today) {
+    if (!mayMaintain(s)) return NO_MAINT;
     if (today === undefined) { today = cost; cost = null; } // older callers: no cost
     const it = s.items.find(i => i.id === itemId); const is = it && it.issues.find(i => i.id === issueId);
     if (!is) return { ok: false, error: 'Not found' };
@@ -1252,17 +1273,20 @@
     log(s, `Repaired ${unitLabel(it, is)}${c ? ` ($${c.toFixed(2)})` : ''}`, today); return { ok: true };
   }
   function addTask(s, itemId, name, everyDays, today) {
+    if (!mayMaintain(s)) return NO_MAINT;
     const it = s.items.find(i => i.id === itemId); everyDays = parseInt(everyDays, 10);
     if (!it || !(name || '').trim() || !(everyDays >= 1)) return { ok: false, error: 'Enter a task and how often (days).' };
     it.tasks.push({ id: uid(), name: name.trim(), everyDays, added: today, lastDone: '' });
     log(s, `Maintenance task added: ${it.name} – ${name.trim()}`, today); return { ok: true };
   }
   function deleteTask(s, itemId, taskId, today) {
+    if (!mayMaintain(s)) return NO_MAINT;
     const it = s.items.find(i => i.id === itemId);
     if (!it || !it.tasks.some(t => t.id === taskId)) return { ok: false, error: 'Not found' };
     it.tasks = it.tasks.filter(t => t.id !== taskId); log(s, `Removed regular task from ${it.name}`, today); return { ok: true };
   }
   function completeTask(s, itemId, taskId, note, today) {
+    if (!mayMaintain(s)) return NO_MAINT;
     const it = s.items.find(i => i.id === itemId); const t = it && it.tasks.find(x => x.id === taskId);
     if (!t) return { ok: false, error: 'Not found' };
     t.lastDone = today;
@@ -1385,7 +1409,7 @@
     return s;
   }
 
-  const api = { cameraScan, setCameraScan, stocktakeBlock, stocktakeOverlaps, saveStocktake, deleteStocktake, openStocktake, countStock, stocktakeReport, finishStocktake, repeatDates, cancelSeries, unitProblem, setRepairCost, repairCost, repairReport, importItems, renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, maxBookable, checklistLines, toISO, parse, addDays, diffDays, newState, oos, available, stock,
+  const api = { mayEditItem, mayMaintain, forViewer, cameraScan, setCameraScan, stocktakeBlock, stocktakeOverlaps, saveStocktake, deleteStocktake, openStocktake, countStock, stocktakeReport, finishStocktake, repeatDates, cancelSeries, unitProblem, setRepairCost, repairCost, repairReport, importItems, renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, maxBookable, checklistLines, toISO, parse, addDays, diffDays, newState, oos, available, stock,
     overdueReminder, taskDue, maintenanceList, alerts, saveItem, deleteItem, createBooking, createBookings, cancelBooking, editBooking, checkOut, checkOutMany, returnMany,
     returnBooking, reportIssue, resolveIssue, setIssueFunctional, addTask, deleteTask, completeTask,
     savePatrol, deletePatrol, saveEvent, deleteEvent, saveEventPatrol, deleteEventPatrol, moveEventReturn, membersFor };

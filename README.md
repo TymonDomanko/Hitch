@@ -17,7 +17,7 @@
 - **Numbered items with QR labels** (every tent, trailer or boat has its own page), plus trailers and boats with registration dates and a named driver or skipper.
 - **Gas bottles and other consumables** tracked by state (Full / Partial / Empty), with warnings when too few are ready for an upcoming booking.
 - **Printable packing lists and category sheets**, item values and purchase dates, and CSV and JSON backups.
-- **Roles:** admins, leaders (can book and edit) and viewers (read only), joined by invite links.
+- **Roles:** admins, leaders (can book gear and add items) and viewers (read only), joined by invite links.
 - Installs on phones like an app. Runs on Cloudflare's free tier, so there's no server to look after and no running cost.
 
 ## Get started

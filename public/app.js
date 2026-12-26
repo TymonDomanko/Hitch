@@ -12,6 +12,8 @@
   const savePrefs = () => localStorage.setItem(PREFS, JSON.stringify(prefs));
   const can = () => me && me.role !== 'viewer';
   const isAdmin = () => me && me.role === 'admin';
+  const canMaint = () => isAdmin() || (can() && myAccess().maintenance); // repairs and regular tasks
+  const canEditItem = it => !!me && can() && L.mayEditItem(S, it, me.name, me.role); // admins, or the leader who added it
   const canScan = () => L.cameraScan(S) === 'all' || (L.cameraScan(S) === 'admin' && isAdmin()); // admins choose this in Settings
   async function api(path, body) {
     const opt = body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json', 'x-requested-with': 'scout' }, body: JSON.stringify(body) };
@@ -209,9 +211,9 @@
     else if (b && (a.type === 'overdue' || a.type === 'returnSoon')) btn = `<button class="sm pri" data-act="return" data-id="${b.id}">Return</button>`;
     else if (b && a.type === 'missed') btn = `<button class="sm" data-act="checkout" data-id="${b.id}">Check out</button>${canEdit(b)?`<button class="sm" data-act="cancel" data-id="${b.id}">Cancel</button>`:''}`;
     else if (a.type === 'shortfall' && b) btn = `${canEdit(b)?`<button class="sm" data-act="cancel" data-id="${b.id}">Cancel booking</button>`:''}`;
-    else if (a.type === 'expiry' && can() && (item(a.itemId) || {}).kind) btn = `<button class="sm pri" data-act="regos">Update rego</button>`;
-    else if (a.itemId && (a.type === 'issue' || a.type === 'taskOverdue' || a.type === 'taskDue')) btn = `<button class="sm" data-act="nav" data-v="maint">Maintenance</button>`;
-    else if (a.type === 'stocktake') btn = `<button class="sm" data-act="nav" data-v="stocktake">Stocktake</button>`;
+    else if (a.type === 'expiry' && isAdmin() && (item(a.itemId) || {}).kind) btn = `<button class="sm pri" data-act="regos">Update rego</button>`;
+    else if (a.itemId && canMaint() && (a.type === 'issue' || a.type === 'taskOverdue' || a.type === 'taskDue')) btn = `<button class="sm" data-act="nav" data-v="maint">Maintenance</button>`;
+    else if (a.type === 'stocktake' && isAdmin()) btn = `<button class="sm" data-act="nav" data-v="stocktake">Stocktake</button>`;
     else if (a.itemId) btn = `<button class="sm" data-act="item" data-id="${a.itemId}">View</button>`;
     return `<div class="alert ${a.level}"><div class="sp"><div class="t">${esc(a.title)}</div><div class="d">${esc(a.detail)}</div></div>${btn}</div>`;
   }
@@ -399,7 +401,7 @@
     const shown = bkTab === 'active' ? foldSeries(xs) : (foldSeries.more = {}, xs);
     return `<div class="row"><h2 class="sp">Bookings</h2>${can() ? `${canScan() ? '<button data-act="scan" data-m="out">📷 Scan</button>' : ''}<details class="bulk"><summary class="btn">Bulk ▾</summary><div class="menu"><button data-act="massbook">+ Mass booking</button><button data-act="masscheckout">✔ Mass check-out</button><button data-act="massreturn">↩ Mass return</button></div></details><button data-act="newbooking" class="pri">+ New booking</button>` : ''}</div>
     <input id="bq" type="search" placeholder="Search by person, item, patrol or purpose…" value="${esc(bq)}" style="margin-bottom:.5rem">
-    <div class="tabs">${[['active', 'Out & upcoming'], ['overdue', 'Overdue'], ['past', 'History'], ['archive', 'Archive']].map(([k, n]) => `<button data-act="bktab" data-v="${k}" class="${bkTab === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+    <div class="tabs">${[['active', 'Out & upcoming'], ['overdue', 'Overdue'], ['past', 'History']].concat(can() ? [['archive', 'Archive']] : []).map(([k, n]) => `<button data-act="bktab" data-v="${k}" class="${bkTab === k ? 'on' : ''}">${n}</button>`).join('')}</div>
     ${bkTab === 'archive' ? archiveView() : shown.map(bookingCard).join('') || `<div class="card muted">${bq ? 'No bookings match that search.' : bkTab === 'overdue' ? '🎉 Nothing is overdue.' : bkTab === 'past' ? 'No history yet.' : 'No bookings yet. Tap <b>+ New booking</b> to reserve some gear.'}</div>`}`;
   }
   /* who is the booking for: patrol / event / event patrol / someone else */
@@ -849,7 +851,7 @@
       <label>What it's for (optional)</label><input name="note" value="${esc(k.note || '')}" placeholder="e.g. Per patrol, for a day on the water" maxlength="200">
       <label>How many of each item is in one kit (per patrol or group)</label><input id="kit-q" type="search" placeholder="Filter items…" style="margin-bottom:.4rem">
       <div style="max-height:42vh;overflow:auto">${S.items.slice().sort((a, b) => a.name.localeCompare(b.name)).map(i => `<div class="card row kitrow" style="margin:.25rem 0;padding:.35rem .6rem" data-n="${esc((i.name + ' ' + i.code).toLowerCase())}"><div class="sp"><b>${esc(i.name)}</b>${i.code ? ` <span class="tag">${esc(i.code)}</span>` : ''}</div><input type="number" name="k_${i.id}" min="0" max="${i.total}" value="${has[i.id] || 0}" style="width:80px"></div>`).join('')}</div>
-      <div class="err"></div><div class="row">${id ? delBtn('deleteKit', `data-a="${id}"`) : ''}<span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save</button></div></form>`,
+      <div class="err"></div><div class="row">${id && isAdmin() ? delBtn('deleteKit', `data-a="${id}"`) : ''}<span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save</button></div></form>`,
       d => call('saveKit', { id, name: d.name, note: d.note, lines: Object.keys(d).filter(x => x.startsWith('k_') && parseInt(d[x], 10) > 0).map(x => ({ itemId: x.slice(2), qty: parseInt(d[x], 10) })) }));
     bindDel();
     $('#dlg form').addEventListener('input', e => { if (e.target.id === 'kit-q') { const q = e.target.value.toLowerCase(); document.querySelectorAll('#dlg .kitrow').forEach(r => r.style.display = r.dataset.n.includes(q) ? '' : 'none'); } });
@@ -901,7 +903,7 @@
   function items() {
     const t = todayStr(), qq = q.toLowerCase();
     const xs = S.items.filter(i => (!catf || (catf === '__none__' ? !i.category : i.category === catf)) && (!qq || (i.name + ' ' + i.code + ' ' + i.category + ' ' + i.location + ' ' + (i.tracked ? Object.keys(i.units || {}).map(n => (i.units[n] || {}).reg || '').join(' ') : '')).toLowerCase().includes(qq))).sort((a, b) => a.name.localeCompare(b.name));
-    return `<div class="row"><h2 class="sp">Items</h2>${can() && S.items.some(isReg) ? '<button data-act="regos">🚗 Update regos</button>' : ''}${canScan() ? '<button data-act="scan" data-m="find">📷 Scan</button>' : ''}${isAdmin() ? '<button data-act="nav" data-v="stocktake">📋 Stocktake</button>' : ''}<button data-act="sheet">🖨 Print sheet</button><button data-act="allqr">🏷 QR labels</button><button class="pri" data-act="additem">+ Add item</button></div>
+    return `<div class="row"><h2 class="sp">Items</h2>${isAdmin() && S.items.some(isReg) ? '<button data-act="regos">🚗 Update regos</button>' : ''}${canScan() ? '<button data-act="scan" data-m="find">📷 Scan</button>' : ''}${isAdmin() ? '<button data-act="nav" data-v="stocktake">📋 Stocktake</button>' : ''}<button data-act="sheet">🖨 Print sheet</button><button data-act="allqr">🏷 QR labels</button><button class="pri" data-act="additem">+ Add item</button></div>
     ${kitsCard()}
     ${(() => { const v = L.totalValue(S); return v.total || S.items.some(i => typeof i.value === 'number') ? `<div class="small muted" style="margin:.2rem 0 .5rem">💲 Equipment value: <b>${money(v.total)}</b>${v.missing ? ` · ${v.missing} item${v.missing === 1 ? ' has' : 's have'} no value entered` : ''}</div>` : ''; })()}
     <div class="row" style="margin-bottom:.5rem"><input id="q" class="sp" placeholder="Search name, code, asset ID, category, location…" value="${esc(q)}">${categories().length ? `<select id="catf" style="width:auto;max-width:11rem"><option value="">All categories</option>${categories().map(c => `<option ${catf === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="__none__" ${catf === '__none__' ? 'selected' : ''}>(none)</option></select>` : ''}<select id="isort" style="width:auto" title="How to order the list"><option value="name" ${isort === 'name' ? 'selected' : ''}>Sort: Name</option><option value="id" ${isort === 'id' ? 'selected' : ''}>Sort: ID</option></select>${isort === 'id' ? `<label style="display:flex;gap:.3rem;align-items:center;margin:0;color:inherit;white-space:nowrap"><input type="checkbox" id="iper" ${iper ? 'checked' : ''}> One line per ID</label>` : ''}</div>
@@ -951,14 +953,12 @@
       <label>Checklist on return</label><select name="checklistMode"><option value="optional" ${i.checklistRequired ? '' : 'selected'}>Optional – shown as a reminder</option><option value="compulsory" ${i.checklistRequired ? 'selected' : ''}>Compulsory – every line must be marked pass or fail before a return can be confirmed</option></select>
       <label>Notes</label><textarea name="notes" rows="2">${esc(i.notes)}</textarea>
       </details>
-      <div class="err"></div><div class="row">${id ? '<button type="button" class="dng" id="delitem">Delete</button>' : ''}<span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save</button></div></form>`,
+      <div class="err"></div><div class="row">${id && isAdmin() ? '<button type="button" class="dng" id="delitem">Delete</button>' : ''}<span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save</button></div></form>`,
       async (d, f) => {
         d.id = id; d.noRego = d.kind === 'boat' && d.rego !== 'on';
         d.needs = [...f.querySelectorAll('.needrow')].filter(r => r.querySelector('.n-item').value).map(r => ({ itemId: r.querySelector('.n-item').value, per: r.querySelector('.n-per').value, both: r.querySelector('.n-both').checked }));
+        if (d.kind && !d.noRego) { d.units = []; for (let m = 1; d['u' + m + '_reg'] !== undefined; m++) d.units.push({ reg: d['u' + m + '_reg'], serial: d['u' + m + '_vin'], dates: { 'Rego expiry': d['u' + m + '_exp'] || '' } }); }
         const r = await call('saveItem', d); if (!r.ok) return r;
-        if (d.kind && !r.item.noRego) { const n = Math.max(1, Math.min(40, parseInt(d.total, 10) || 1)), old = r.item.units || {};
-          for (let m = 1; m <= n; m++) { if (d['u' + m + '_reg'] === undefined) continue; const u = old[m] || {};
-            const x = await call('saveUnit', r.item.id, m, { reg: d['u' + m + '_reg'], serial: d['u' + m + '_vin'], note: u.note || '', dates: { 'Rego expiry': d['u' + m + '_exp'] || '' } }); if (!x.ok) return x; } }
         toast('Saved'); return r;
       });
     const addNeed = () => { const h = document.createElement('div'); h.innerHTML = needRow(id, null); $('#needs').appendChild(h.firstElementChild); };
@@ -992,7 +992,7 @@
   function itemDetail(id) {
     const i = item(id), t = todayStr(), s = L.stock(i, S.bookings, t);
     const bs = S.bookings.filter(b => b.itemId === id && (b.status === 'out' || b.status === 'booked')).sort((a, b) => a.start.localeCompare(b.start));
-    dialog(`<div class="row"><h2 class="sp">${esc(i.name)} ${i.code ? `<span class="tag">${esc(i.code)}</span>` : ''}</h2><button data-act="edititem" data-id="${id}">Edit</button></div>
+    dialog(`<div class="row"><h2 class="sp">${esc(i.name)} ${i.code ? `<span class="tag">${esc(i.code)}</span>` : ''}</h2>${canEditItem(i) ? `<button data-act="edititem" data-id="${id}">Edit</button>` : ''}</div>
       <div class="grid"><div class="stat"><b>${s.total}</b><span>owned</span></div><div class="stat"><b>${s.inStore}</b><span>in store</span></div><div class="stat"><b>${s.out}</b><span>out</span></div><div class="stat"><b>${s.oos}</b><span>need repair</span></div>${s.expired ? `<div class="stat"><b>${s.expired}</b><span>rego expired</span></div>` : ''}</div>
       ${worthLine(i)}${levelsLine(i)}${hasStates(i) && can() ? `<div class="row"><button class="sm" data-act="movestate" data-id="${id}">🔄 Change state</button><button class="sm" data-act="setlevels" data-id="${id}">🔢 Count what's in store</button></div>` : ''}
       ${unitsBlock(i)}
@@ -1077,8 +1077,8 @@
     const cands = S.bookings.filter(b => b.itemId === it.id && (b.units || []).length < b.qty && !(b.units || []).includes(n)
       && ((b.status === 'booked' && b.end >= t && b.start <= L.addDays(t, prefs.soonDays)) || b.status === 'out'));
     dialog(`<div class="row"><h2 class="sp">${esc(L.unitName(it, n))}</h2>${tag}</div>${it.code ? `<div class="small muted">${esc(it.code)}</div>` : ''}
-      ${unitFacts(it, n)}${editor ? `<div class="row" style="margin:.3rem 0"><button class="sm" data-act="unitdetails" data-item="${it.id}" data-n="${n}">✎ Details &amp; dates</button></div>` : ''}
-      ${u.issues.map(x => `<div class="alert warn"><div class="sp"><div class="t">Problem: ${esc(x.note)} ${x.functional ? '<span class="tag amb">functional</span>' : '<span class="tag red">non-functional</span>'}</div><div class="d">reported ${fd(x.date)}${x.by ? ' by ' + esc(x.by) : ''}</div></div>${editor ? `<button class="sm" data-act="togfn" data-n="${n}" data-item="${it.id}" data-id="${x.id}">${x.functional ? 'Mark non-functional' : 'Mark functional'}</button><button class="sm pri" data-act="resolve" data-item="${it.id}" data-id="${x.id}">Fixed</button>` : ''}</div>`).join('')}
+      ${unitFacts(it, n)}${canEditItem(it) ? `<div class="row" style="margin:.3rem 0"><button class="sm" data-act="unitdetails" data-item="${it.id}" data-n="${n}">✎ Details &amp; dates</button></div>` : ''}
+      ${u.issues.map(x => `<div class="alert warn"><div class="sp"><div class="t">Problem: ${esc(x.note)} ${x.functional ? '<span class="tag amb">functional</span>' : '<span class="tag red">non-functional</span>'}</div><div class="d">reported ${fd(x.date)}${x.by ? ' by ' + esc(x.by) : ''}</div></div>${canMaint() ? `<button class="sm" data-act="togfn" data-n="${n}" data-item="${it.id}" data-id="${x.id}">${x.functional ? 'Mark non-functional' : 'Mark functional'}</button><button class="sm pri" data-act="resolve" data-item="${it.id}" data-id="${x.id}">Fixed</button>` : ''}</div>`).join('')}
       ${editor && !u.issues.length ? `<div class="row" style="margin:.7rem 0"><button class="pri" data-act="unitissue" data-item="${it.id}" data-n="${n}">🔧 Report a problem</button></div>` : ''}
       ${u.held ? `<div class="card"><div class="small">With <b>${esc(u.held.borrower)}</b>, due back ${fd(u.held.end)}</div>${editor ? `<div class="row" style="margin-top:.4rem"><button class="sm pri" data-act="return" data-id="${u.held.id}">↩ Return</button></div>` : ''}</div>` : ''}
       ${editor && !u.issues.length && !u.held ? cands.map(b => `<div class="card"><div class="small"><b>${esc(b.borrower)}</b> – ${b.qty} × ${esc(it.name)}, ${fd(b.start)} → ${fd(b.end)}${(b.units || []).length ? ` · ${b.units.length} of ${b.qty} scanned` : ''}</div><div class="row" style="margin-top:.4rem"><button class="sm pri" data-act="unitco" data-booking="${b.id}" data-item="${it.id}" data-n="${n}">${b.status === 'booked' ? 'Check out for them' : 'Add to their checkout'}</button></div></div>`).join('') : ''}
@@ -1308,9 +1308,9 @@
   }
   function maintBlock(i) {
     const t = todayStr();
-    return `<h3>Maintenance</h3>${(i.issues || []).filter(x => !x.resolved).map(x => `<div class="alert warn"><div class="sp"><div class="t">${x.unit ? esc(L.unitName(i, x.unit)) : x.qty + '×'} needs repair ${x.functional ? '<span class="tag amb">functional</span>' : '<span class="tag red">non-functional</span>'}</div><div class="d">${esc(x.note)} · ${fd(x.date)}${x.by ? ' · returned by ' + esc(x.by) : ''}</div></div><button class="sm" data-act="togfn" data-item="${i.id}" data-id="${x.id}">${x.functional ? 'Mark non-functional' : 'Mark functional'}</button><button class="sm pri" data-act="resolve" data-item="${i.id}" data-id="${x.id}">Fixed</button></div>`).join('')}
-      ${(i.tasks || []).map(k => { const due = L.taskDue(k), od = due < t; return `<div class="card row"><div class="sp">🔧 ${esc(k.name)} <span class="small muted">every ${k.everyDays} days</span><div class="small ${od ? '' : 'muted'}">${od ? '<span class="tag red">overdue</span> ' : ''}due ${fd(due)} · last done ${k.lastDone ? fd(k.lastDone) : 'never'}</div></div><button class="sm pri" data-act="taskdone" data-item="${i.id}" data-id="${k.id}">Done</button><button class="sm dng" data-act="taskdel" data-item="${i.id}" data-id="${k.id}">✕</button></div>`; }).join('')}
-      <div class="row"><button class="sm" data-act="addtask" data-id="${i.id}">+ Regular maintenance task</button><button class="sm" data-act="issue" data-id="${i.id}">+ Report a problem</button></div>
+    return `<h3>Maintenance</h3>${(i.issues || []).filter(x => !x.resolved).map(x => `<div class="alert warn"><div class="sp"><div class="t">${x.unit ? esc(L.unitName(i, x.unit)) : x.qty + '×'} needs repair ${x.functional ? '<span class="tag amb">functional</span>' : '<span class="tag red">non-functional</span>'}</div><div class="d">${esc(x.note)} · ${fd(x.date)}${x.by ? ' · returned by ' + esc(x.by) : ''}</div></div>${canMaint() ? `<button class="sm" data-act="togfn" data-item="${i.id}" data-id="${x.id}">${x.functional ? 'Mark non-functional' : 'Mark functional'}</button><button class="sm pri" data-act="resolve" data-item="${i.id}" data-id="${x.id}">Fixed</button>` : ''}</div>`).join('')}
+      ${(i.tasks || []).map(k => { const due = L.taskDue(k), od = due < t; return `<div class="card row"><div class="sp">🔧 ${esc(k.name)} <span class="small muted">every ${k.everyDays} days</span><div class="small ${od ? '' : 'muted'}">${od ? '<span class="tag red">overdue</span> ' : ''}due ${fd(due)} · last done ${k.lastDone ? fd(k.lastDone) : 'never'}</div></div>${canMaint() ? `<button class="sm pri" data-act="taskdone" data-item="${i.id}" data-id="${k.id}">Done</button><button class="sm dng" data-act="taskdel" data-item="${i.id}" data-id="${k.id}">✕</button>` : ''}</div>`; }).join('')}
+      <div class="row">${canMaint() ? `<button class="sm" data-act="addtask" data-id="${i.id}">+ Regular maintenance task</button>` : ''}<button class="sm" data-act="issue" data-id="${i.id}">+ Report a problem</button></div>
       ${repairsBlock(i)}${(i.history || []).some(h => !h.issueId) ? `<h3>Maintenance history</h3><div class="small">${i.history.filter(h => !h.issueId).slice(0, 8).map(h => `<div><span class="muted">${fd(h.date)}</span> ${esc(h.text)}</div>`).join('')}</div>` : ''}`;
   }
 
@@ -1349,7 +1349,7 @@
       async d => { const r = await call('setRepairCost', itemId, id, d.cost); if (r.ok) toast('Saved'); return r; });
   }
   // One line per repair, with its cost
-  const repairLine = (itemId, id, label, date, text, cost) => `<div class="row" style="padding:.25rem 0;border-top:1px solid var(--bd)"><span class="sp"><span class="muted">${fd(date)}</span> ${esc(label)}${text ? ' – ' + esc(text) : ''}</span><b>${cost === null ? '' : money(cost)}</b>${can() ? `<button class="sm" data-act="repcost" data-item="${itemId}" data-id="${id}">${cost === null ? '+ Cost' : '✎'}</button>` : ''}</div>`;
+  const repairLine = (itemId, id, label, date, text, cost) => `<div class="row" style="padding:.25rem 0;border-top:1px solid var(--bd)"><span class="sp"><span class="muted">${fd(date)}</span> ${esc(label)}${text ? ' – ' + esc(text) : ''}</span><b>${cost === null ? '' : money(cost)}</b>${canMaint() ? `<button class="sm" data-act="repcost" data-item="${itemId}" data-id="${id}">${cost === null ? '+ Cost' : '✎'}</button>` : ''}</div>`;
   function repairsBlock(i) {
     const xs = (i.issues || []).filter(x => x.resolved).sort((a, b) => (b.resolvedOn || '').localeCompare(a.resolvedOn || '')); if (!xs.length) return '';
     const all = L.repairCost(i), worth = L.itemWorth(i);
@@ -1566,10 +1566,10 @@
     ${isAdmin() && !demoMode ? backupsCard() : ''}
     <h3>Data</h3><div class="card"><p class="small muted" style="margin-top:0">Shared by everyone in the group and saved on the server. Backups are a good habit.</p>
       ${isAdmin() ? '<div class="row" style="margin-bottom:.5rem"><button class="pri" data-act="goimport">📥 Import items from a spreadsheet</button><span class="small muted">Asset Tiger, Excel or CSV</span></div>' : ''}
-      <div class="row"><button data-act="export">⬇ Export backup (JSON)</button>${isAdmin() ? '<button data-act="import">⬆ Import backup</button>' : ''}<button data-act="csv">⬇ Items list (CSV)</button><button data-act="print">🖨 Print</button></div><input type="file" id="file" accept=".json" hidden></div>
+      <div class="row">${isAdmin() ? '<button data-act="export">⬇ Export backup (JSON)</button><button data-act="import">⬆ Import backup</button>' : ''}<button data-act="csv">⬇ Items list (CSV)</button><button data-act="print">🖨 Print</button></div><input type="file" id="file" accept=".json" hidden></div>
     ${isAdmin() && demoMode ? '<div class="card"><div class="row"><span class="sp small muted">Put the demo back to the example data.</span><button class="dng" data-act="demoreset">Reset demo</button></div></div>' : ''}
     ${isAdmin() && !demoMode ? '<div class="card"><div class="row"><button data-act="demo">Load example data</button><span class="sp"></span><button class="dng" data-act="reset">Erase everything</button></div></div>' : ''}
-    <h3>Activity log</h3><div class="card small">${S.log.slice(0, 60).map(l => `<div><span class="muted">${l.t}</span> ${esc(l.msg)}${l.who ? ` <span class="muted">– ${esc(l.who)}</span>` : ''}</div>`).join('') || '<span class="muted">Empty.</span>'}</div>`;
+    ${!can() ? '' : `<h3>Activity log</h3><div class="card small">${S.log.slice(0, 60).map(l => `<div><span class="muted">${l.t}</span> ${esc(l.msg)}${l.who ? ` <span class="muted">– ${esc(l.who)}</span>` : ''}</div>`).join('') || '<span class="muted">Empty.</span>'}</div>`}`;
   }
   async function loadBackups() { const r = await api('/api/admin', { action: 'backupList' }); bkData = r.ok ? r.backups : []; if (view === 'settings') render(); }
   function backupsCard() {

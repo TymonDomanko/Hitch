@@ -871,4 +871,17 @@ t('calendar feed: a semicolon in a name is escaped', () => {
   const s = L.newState(), pot = L.saveItem(s, { name: 'Pot', total: 6 }, T).item; L.createBooking(s, { itemId: pot.id, qty: 1, start: T, end: T, borrower: 'Cubs; Owls, A' }, T);
   assert(L.icalFeed(s, { today: T }).includes('SUMMARY:Cubs\\; Owls\\, A - Booked'));
 });
+t('who may do what: items, maintenance, and what viewers are sent', () => {
+  const s = L.newState(), as = (who, role) => { s.actor = who; s.actorRole = role; }; as('Lee', 'leader');
+  const r = L.saveItem(s, { name: 'Trailer A', kind: 'trailer', total: 1, value: 900, units: [{ reg: 'T1', serial: 'V1', dates: { 'Rego expiry': '2030-01-01' } }] }, T); assert(r.ok); const it = r.item; // leaders can add, rego included
+  assert.deepStrictEqual([it.units[1].reg, it.units[1].dates['Rego expiry']], ['T1', '2030-01-01']); 
+  const edit = () => [L.saveItem(s, { id: it.id, name: 'Trailer A', kind: 'trailer', total: 1, value: 900 }, T).ok, L.saveUnit(s, it.id, 1, { reg: 'T1', dates: { 'Rego expiry': '2030-01-01' } }, T).ok];
+  assert.deepStrictEqual(edit(), [true, true]); as('Kim', 'leader'); assert.deepStrictEqual(edit(), [false, false]); as('Ann', 'admin'); assert.deepStrictEqual(edit(), [true, true]); // the leader who added it, or an admin
+  delete it.addedBy; as('Lee', 'leader'); assert.deepStrictEqual(edit(), [false, false]);
+  assert(L.reportIssue(s, it.id, 1, 'flat tyre', false, T).ok); const is = it.issues[0].id;
+  const fix = () => [L.addTask(s, it.id, 'Grease', 90, T), L.completeTask(s, it.id, (it.tasks[0] || {}).id, '', T), L.setIssueFunctional(s, it.id, is, true, T), L.resolveIssue(s, it.id, is, 'tube', 20, T), L.setRepairCost(s, it.id, is, 25, T), L.deleteTask(s, it.id, (it.tasks[0] || {}).id, T)].map(x => x.ok);
+  assert(fix().every(x => !x)); as('Ann', 'admin'); assert(L.saveTeam(s, { name: 'Fixers', members: ['Lee'], maintenance: true }, T).ok); as('Lee', 'leader'); assert(fix().every(Boolean));
+  L.savePatrol(s, { name: 'Owls', members: 'Sam\nJo' }, T); const v = L.forViewer(s), txt = JSON.stringify(v);
+  assert(!/Sam|900|"cost"|Fixers/.test(txt) && !v.log.length && v.items[0].name === 'Trailer A'); assert.strictEqual(it.value, 900); assert.strictEqual(s.patrols[0].members.length, 2); // the real data is untouched
+});
 console.log(n + ' tests passed');
