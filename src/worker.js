@@ -18,7 +18,7 @@ const RANK = { viewer: 0, leader: 1, admin: 2 };
 // operation -> minimum role
 const OPS = {
   importItems: 'admin', renewRegos: 'leader', saveItem: 'leader', createBooking: 'leader', createBookings: 'leader', checkOutMany: 'leader', returnMany: 'leader', cancelBooking: 'leader', editBooking: 'leader', setResponsible: 'leader', saveUnit: 'leader', checkOut: 'leader', returnBooking: 'leader',
-  reportIssue: 'leader', reportUnitIssue: 'leader', setLevels: 'leader', moveState: 'leader', scanCheckOut: 'leader', resolveIssue: 'leader', addTask: 'leader', deleteTask: 'leader', completeTask: 'leader',
+  reportIssue: 'leader', reportUnitIssue: 'leader', setLevels: 'leader', moveState: 'leader', scanCheckOut: 'leader', resolveIssue: 'leader', setIssueFunctional: 'leader', addTask: 'leader', deleteTask: 'leader', completeTask: 'leader',
   saveKit: 'leader', deleteKit: 'leader', savePatrol: 'leader', deletePatrol: 'leader', saveEvent: 'leader', deleteEvent: 'leader', saveEventPatrol: 'leader', moveEventReturn: 'leader', deleteEventPatrol: 'leader',
   deleteItem: 'admin', setReadyWarn: 'admin', setExpiryWarn: 'admin', saveTeam: 'admin', deleteTeam: 'admin', restoreItem: 'admin', undoCancel: 'leader', replaceState: 'admin',
 };

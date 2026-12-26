@@ -12,9 +12,9 @@
   const newState = () => ({ items: [], bookings: [], log: [], patrols: [], events: [], settings: {} });
 
   /* ---------- stock levels ---------- */
-  // Units currently out of service because of unresolved issues.
+  // Units currently out of service because of unresolved issues. A "functional" issue (needs maintenance but still usable) doesn't count.
   function oos(item) {
-    const n = (item.issues || []).filter(i => !i.resolved).reduce((a, i) => a + i.qty, 0);
+    const n = (item.issues || []).filter(i => !i.resolved && !i.functional).reduce((a, i) => a + i.qty, 0);
     return Math.min(n, item.total);
   }
   // What a booking is holding, and over which dates. Overdue items stay held until returned.
@@ -47,7 +47,7 @@
   // Units that already have a problem reported are counted once, as out of service.
   function datesBlocked(item, end) {
     if (!item.tracked || !(item.requirements || []).length || !end) return 0;
-    const bad = new Set((item.issues || []).filter(i => !i.resolved && i.unit).map(i => i.unit)); let n = 0;
+    const bad = new Set((item.issues || []).filter(i => !i.resolved && !i.functional && i.unit).map(i => i.unit)); let n = 0;
     for (let u = 1; u <= item.total; u++) {
       if (bad.has(u)) continue;
       const dt = ((item.units || {})[u] || {}).dates || {};
@@ -844,18 +844,21 @@
     if (b.returned >= b.qty) { b.status = 'returned'; b.returnedAt = today; }
     bad.forEach((d, i) => it.issues.push({ id: uid(), qty: parseInt(d.qty, 10),
       note: [i === 0 && failed.length ? 'Failed: ' + failed.join(', ') : '', (d.note || '').trim()].filter(Boolean).join(' – '),
-      date: today, bookingId: b.id, by: b.borrower, resolved: false }));
+      date: today, bookingId: b.id, by: b.borrower, resolved: false, functional: isFunc(d.functional) }));
     if (names.length) { (b.stateLog = b.stateLog || []).push({ date: today, qty, states: sts }); const lv = Object.assign({}, it.levels || {}); Object.entries(sts).forEach(([k, v]) => { lv[k] = (parseInt(lv[k], 10) || 0) + v; }); it.levels = lv; }
     if (res.some(Boolean)) (b.checkLog = b.checkLog || []).push({ date: today, qty, results: lines.map((l, i) => ({ line: l, result: res[i] })) });
     log(s, `${b.borrower} returned ${qty}× ${it.name}` + (names.length ? ' (' + Object.entries(sts).map(([k, v]) => `${v} ${k}`).join(', ') + ')' : '') + (badTotal ? ` (${badTotal} need maintenance)` : '') +
       (b.status === 'out' ? ` – ${b.qty - b.returned} still out` : ''), today);
     return { ok: true, flagged: badTotal };
   }
-  function reportIssue(s, itemId, qty, note, today) {
+  // "Functional" = needs maintenance but is still safe to use, so it stays bookable.
+  const isFunc = v => v === true || v === 'true' || v === 'functional' || v === 1 || v === '1';
+  function reportIssue(s, itemId, qty, note, functional, today) {
+    if (today === undefined) { today = functional; functional = false; }
     const it = s.items.find(i => i.id === itemId); qty = parseInt(qty, 10);
     if (!it || !(qty >= 1)) return { ok: false, error: 'Enter how many are affected.' };
-    it.issues.push({ id: uid(), qty, note: (note || '').trim(), date: today, resolved: false });
-    log(s, `Issue reported: ${qty}× ${it.name}${note ? ' – ' + note : ''}`, today); return { ok: true };
+    it.issues.push({ id: uid(), qty, note: (note || '').trim(), date: today, resolved: false, functional: isFunc(functional) });
+    log(s, `${isFunc(functional) ? 'Needs maintenance (still usable)' : 'Issue reported'}: ${qty}× ${it.name}${note ? ' – ' + note : ''}`, today); return { ok: true };
   }
   /* ---------- individually tracked units: "Bell tent #3" has its own QR code, issues and holder ---------- */
   const unitName = (it, n) => `${it.name} #${n}`;
@@ -975,17 +978,18 @@
   const unitOk = (it, n) => it && it.tracked && Number.isInteger(n) && n >= 1 && n <= it.total;
   function unitInfo(s, it, n) {
     const held = s.bookings.find(b => b.itemId === it.id && b.status === 'out' && (b.units || []).includes(n));
-    const issues = (it.issues || []).filter(i => !i.resolved && i.unit === n);
-    return { held: held || null, issues, state: issues.length ? 'oos' : held ? 'out' : 'store' };
+    const issues = (it.issues || []).filter(i => !i.resolved && i.unit === n), blocking = issues.filter(i => !i.functional);
+    return { held: held || null, issues, blocking, state: blocking.length ? 'oos' : held ? 'out' : 'store' };
   }
-  function reportUnitIssue(s, itemId, n, note, today) {
+  function reportUnitIssue(s, itemId, n, note, functional, today) {
+    if (today === undefined) { today = functional; functional = false; }
     const it = s.items.find(i => i.id === itemId); n = parseInt(n, 10);
     if (!unitOk(it, n)) return { ok: false, error: 'That item is not tracked one by one, or that number does not exist.' };
     note = String(note || '').trim(); if (!note) return { ok: false, error: "Say what's wrong." };
     const open = unitInfo(s, it, n).issues[0];
     if (open) return { ok: false, error: `${unitName(it, n)} already has a problem reported: ${open.note || 'no details'}.` };
-    it.issues.push({ id: uid(), qty: 1, unit: n, note: note.slice(0, 200), date: today, resolved: false, by: s.actor || '' });
-    log(s, `Issue reported: ${unitName(it, n)} – ${note}`, today); return { ok: true };
+    it.issues.push({ id: uid(), qty: 1, unit: n, note: note.slice(0, 200), date: today, resolved: false, functional: isFunc(functional), by: s.actor || '' });
+    log(s, `${isFunc(functional) ? 'Needs maintenance (still usable)' : 'Issue reported'}: ${unitName(it, n)} – ${note}`, today); return { ok: true };
   }
   // Scan a unit's QR code to check it out for a booking (checks the booking out first if it is still waiting) or add it to one already out.
   function scanCheckOut(s, bookingId, n, states, today) {
@@ -994,7 +998,7 @@
     if (!b || (b.status !== 'booked' && b.status !== 'out')) return { ok: false, error: 'That booking is not waiting or out.' };
     if (!unitOk(it, n)) return { ok: false, error: 'That item is not tracked one by one, or that number does not exist.' };
     const info = unitInfo(s, it, n);
-    if (info.issues.length) return { ok: false, error: `${unitName(it, n)} is out of service: ${info.issues[0].note || 'problem reported'}.` };
+    if (info.blocking.length) return { ok: false, error: `${unitName(it, n)} is out of service: ${info.blocking[0].note || 'problem reported'}.` };
     { const ex = expiredReqs(it, n, b.end < today ? today : b.end); if (ex.length) return { ok: false, error: `${unitName(it, n)}: ${ex[0].name} ${ex[0].date < today ? 'expired' : 'runs out'} on ${ex[0].date}, so it can't be used for this booking.` }; }
     if (info.held) return { ok: false, error: `${unitName(it, n)} is already out with ${info.held.borrower}.` };
     if ((b.units || []).includes(n)) return { ok: false, error: `${unitName(it, n)} is already on this booking.` };
@@ -1003,6 +1007,14 @@
     b.units = (b.units || []).concat(n).sort((x, y) => x - y);
     log(s, `${unitName(it, n)} checked out to ${b.borrower}`, today); return { ok: true };
   }
+  // Change an open issue between "still usable" and "out of service".
+  function setIssueFunctional(s, itemId, issueId, functional, today) {
+    const it = s.items.find(i => i.id === itemId), is = it && it.issues.find(i => i.id === issueId);
+    if (!is || is.resolved) return { ok: false, error: 'Not found' };
+    is.functional = isFunc(functional);
+    log(s, `${unitLabel(it, is)} marked ${is.functional ? 'functional (still usable)' : 'non-functional (out of service)'}`, today); return { ok: true };
+  }
+  const unitLabel = (it, is) => is.unit ? unitName(it, is.unit) : `${is.qty}× ${it.name}`;
   function resolveIssue(s, itemId, issueId, note, today) {
     const it = s.items.find(i => i.id === itemId); const is = it && it.issues.find(i => i.id === issueId);
     if (!is) return { ok: false, error: 'Not found' };
@@ -1110,6 +1122,7 @@
     worth(harness, a(-500), 95, 'Gear must pass its annual inspection before it goes out. Log sheets are in the blue folder.');
     [[1, 'H-001', 300], [2, 'H-002', 18], [3, 'H-003', -9], [4, 'H-004', 220], [5, 'H-005', 150], [6, 'H-006', 340]].forEach(([n, reg, d]) => saveUnit(s, harness.id, n, { reg, note: '', dates: { 'Inspection due': a(d) } }, t));
     reportUnitIssue(s, harness.id, 4, 'Frayed leg loop, taken out of use', a(-4));
+    reportUnitIssue(s, harness.id, 2, 'Buckle stiff, wants oiling (still safe)', true, a(-2));
     past(harness, 2, -16, -15, 'Venturers', 'Climbing wall night', -15, [1, 5]);
     // a tent returned with the compulsory checklist done, and one where a failed line sent a unit to maintenance
     const tp = createBooking(s, { itemId: tent.id, qty: 2, start: a(-33), end: a(-31), borrower: 'Scouts', purpose: 'Winter camp' }, a(-40)).booking; checkOut(s, tp.id, a(-33));
@@ -1140,7 +1153,7 @@
 
   const api = { importItems, renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, expiredReqs, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, parseStates, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, companions, maxBookable, checklistLines, FAR, toISO, parse, addDays, diffDays, uid, newState, oos, holding, peak, available, stock,
     overdueReminder, taskDue, maintenanceList, alerts, saveItem, deleteItem, createBooking, createBookings, cancelBooking, editBooking, checkOut, checkOutMany, returnMany,
-    returnBooking, reportIssue, resolveIssue, addTask, deleteTask, completeTask,
+    returnBooking, reportIssue, resolveIssue, setIssueFunctional, addTask, deleteTask, completeTask,
     savePatrol, deletePatrol, saveEvent, deleteEvent, saveEventPatrol, deleteEventPatrol, moveEventReturn, labelFor, membersFor, parseMembers };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ScoutLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -685,9 +685,9 @@
       ${lines.length ? `<h3>Check on return ${it.checklistRequired ? '<span class="tag red">compulsory</span>' : '<span class="tag">optional</span>'}</h3><div class="card small" data-chk="one">${checkRows(lines, 'chk', it.checklistRequired)}<div class="row" style="margin-top:.4rem"><button type="button" class="sm" data-act="allpass" data-scope="one">✔ Mark all pass</button><span class="muted">${it.checklistRequired ? 'Every line must be marked pass or fail. ' : ''}A fail needs the damaged count below, and goes on the maintenance list.</span></div></div>` : ''}
       <h3>Any maintenance issues?</h3><div class="two"><div><label>How many damaged / need repair</label><input type="number" name="dq" min="0" value="0"></div>
       <div><label>What's wrong?</label><input name="dn" placeholder="e.g. torn flysheet, broken pole"></div></div>
-      <div class="small muted">Damaged units are taken out of service and added to the maintenance list.</div>
+      <label>Can it still be used?</label><select name="dfn"><option value="">Non-functional – out of service until fixed</option><option value="functional">Functional – needs maintenance but still usable</option></select><div class="small muted">Non-functional units are taken out of service; functional ones stay bookable. Both go on the maintenance list.</div>
       <div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Confirm return</button></div></form>`,
-      async d => { const r = await call('returnBooking', id, { qty: d.qty, damaged: [{ qty: d.dq, note: d.dn }], checks: lines.map((_, i) => d['chk' + i] || ''), states: readStates(it, d, 'st') });
+      async d => { const r = await call('returnBooking', id, { qty: d.qty, damaged: [{ qty: d.dq, note: d.dn, functional: d.dfn === 'functional' }], checks: lines.map((_, i) => d['chk' + i] || ''), states: readStates(it, d, 'st') });
         if (r.ok) toast(r.flagged ? `Returned – ${r.flagged} added to maintenance list` : 'Returned'); return r; });
   }
 
@@ -867,7 +867,7 @@
     <div class="row" style="margin-bottom:.5rem"><input id="q" class="sp" placeholder="Search name, code, asset ID, category, location…" value="${esc(q)}">${categories().length ? `<select id="catf" style="width:auto;max-width:11rem"><option value="">All categories</option>${categories().map(c => `<option ${catf === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="__none__" ${catf === '__none__' ? 'selected' : ''}>(none)</option></select>` : ''}<select id="isort" style="width:auto" title="How to order the list"><option value="name" ${isort === 'name' ? 'selected' : ''}>Sort: Name</option><option value="id" ${isort === 'id' ? 'selected' : ''}>Sort: ID</option></select>${isort === 'id' ? `<label style="display:flex;gap:.3rem;align-items:center;margin:0;color:inherit;white-space:nowrap"><input type="checkbox" id="iper" ${iper ? 'checked' : ''}> One line per ID</label>` : ''}</div>
     ${isort === 'id' ? idList(xs) : xs.map(i => { const s = L.stock(i, S.bookings, t), p = n => (n / i.total * 100).toFixed(1) + '%';
       return `<div class="card row" data-act="item" data-id="${i.id}" style="cursor:pointer"><div class="sp"><b>${esc(i.name)}</b> ${i.code ? `<span class="tag">${esc(i.code)}</span>` : ''}${i.checklistRequired ? ' <span class="tag amb">✔ checklist required</span>' : ''}${alsoTag(i)}${i.category ? ` <span class="muted small">${esc(i.category)}</span>` : ''}
-        ${levelsLine(i)}<div class="small muted">${s.inStore} in store · ${s.out} out · ${s.oos} need repair${s.expired ? ` · <b style="color:#b3261e">${s.expired} rego expired</b>` : ''} · ${s.reserved} reserved${i.location ? ' · 📍 ' + esc(i.location) : ''}</div></div>
+        ${levelsLine(i)}<div class="small muted">${s.inStore} in store · ${s.out} out · ${s.oos} need repair${(i.issues || []).filter(x => !x.resolved && x.functional).reduce((n, x) => n + x.qty, 0) ? ` · <span class="tag amb">${(i.issues || []).filter(x => !x.resolved && x.functional).reduce((n, x) => n + x.qty, 0)} usable, needs maintenance</span>` : ''}${s.expired ? ` · <b style="color:#b3261e">${s.expired} rego expired</b>` : ''} · ${s.reserved} reserved${i.location ? ' · 📍 ' + esc(i.location) : ''}</div></div>
         <div style="width:160px"><div class="bar"><i class="b-in" style="width:${p(s.inStore)}"></i><i class="b-out" style="width:${p(s.out)}"></i><i class="b-bad" style="width:${p(s.oos + s.expired)}"></i></div><div class="small muted" style="text-align:right">of ${i.total}</div></div></div>`; }).join('') || '<p class="muted">No items.</p>'}
     <div class="small muted"><span class="tag grn">green</span> in store · <span class="tag blu">blue</span> out · <span class="tag red">red</span> needs repair</div>`;
   }
@@ -1033,14 +1033,14 @@
     if (!it.tracked) return itemDetail(itemId);
     n = parseInt(n, 10); if (!(n >= 1 && n <= it.total)) return toast(`${it.name} only has ${it.total}.`);
     const t = todayStr(), u = L.unitInfo(S, it, n), editor = can();
-    const tag = u.state === 'oos' ? '<span class="tag red">🔧 out of service</span>' : u.state === 'out' ? `<span class="tag blu">out with ${esc(u.held.borrower)}</span>` : '<span class="tag grn">in store</span>';
+    const tag = u.state === 'oos' ? '<span class="tag red">🔧 out of service</span>' : u.issues.length && u.state === 'store' ? '<span class="tag amb">🔧 needs maintenance (usable)</span>' : u.state === 'out' ? `<span class="tag blu">out with ${esc(u.held.borrower)}</span>` : '<span class="tag grn">in store</span>';
     const cands = S.bookings.filter(b => b.itemId === it.id && (b.units || []).length < b.qty && !(b.units || []).includes(n)
       && ((b.status === 'booked' && b.end >= t && b.start <= L.addDays(t, prefs.soonDays)) || b.status === 'out'));
     const hist = S.bookings.filter(b => b.itemId === it.id && (b.units || []).includes(n) && b !== u.held).sort((a, b) => b.end.localeCompare(a.end)).slice(0, 5);
     const done = (it.issues || []).filter(x => x.resolved && x.unit === n).slice(-3).reverse();
     dialog(`<div class="row"><h2 class="sp">${esc(L.unitName(it, n))}</h2>${tag}</div>${it.code ? `<div class="small muted">${esc(it.code)}</div>` : ''}
       ${unitFacts(it, n)}${editor ? `<div class="row" style="margin:.3rem 0"><button class="sm" data-act="unitdetails" data-item="${it.id}" data-n="${n}">✎ Details &amp; dates</button></div>` : ''}
-      ${u.issues.map(x => `<div class="alert warn"><div class="sp"><div class="t">Problem: ${esc(x.note)}</div><div class="d">reported ${fd(x.date)}${x.by ? ' by ' + esc(x.by) : ''}</div></div>${editor ? `<button class="sm pri" data-act="resolve" data-item="${it.id}" data-id="${x.id}">Fixed</button>` : ''}</div>`).join('')}
+      ${u.issues.map(x => `<div class="alert warn"><div class="sp"><div class="t">Problem: ${esc(x.note)} ${x.functional ? '<span class="tag amb">functional</span>' : '<span class="tag red">non-functional</span>'}</div><div class="d">reported ${fd(x.date)}${x.by ? ' by ' + esc(x.by) : ''}</div></div>${editor ? `<button class="sm" data-act="togfn" data-item="${it.id}" data-id="${x.id}">${x.functional ? 'Mark non-functional' : 'Mark functional'}</button><button class="sm pri" data-act="resolve" data-item="${it.id}" data-id="${x.id}">Fixed</button>` : ''}</div>`).join('')}
       ${editor && !u.issues.length ? `<div class="row" style="margin:.7rem 0"><button class="pri" data-act="unitissue" data-item="${it.id}" data-n="${n}">🔧 Report a problem</button></div>` : ''}
       ${u.held ? `<div class="card"><div class="small">With <b>${esc(u.held.borrower)}</b>, due back ${fd(u.held.end)}</div>${editor ? `<div class="row" style="margin-top:.4rem"><button class="sm pri" data-act="return" data-id="${u.held.id}">↩ Return</button></div>` : ''}</div>` : ''}
       ${editor && !u.issues.length && !u.held ? cands.map(b => `<div class="card"><div class="small"><b>${esc(b.borrower)}</b> – ${b.qty} × ${esc(it.name)}, ${fd(b.start)} → ${fd(b.end)}${(b.units || []).length ? ` · ${b.units.length} of ${b.qty} scanned` : ''}</div><div class="row" style="margin-top:.4rem"><button class="sm pri" data-act="unitco" data-booking="${b.id}" data-item="${it.id}" data-n="${n}">${b.status === 'booked' ? 'Check out for them' : 'Add to their checkout'}</button></div></div>`).join('') : ''}
@@ -1105,7 +1105,7 @@
   }
   function maintBlock(i) {
     const t = todayStr();
-    return `<h3>Maintenance</h3>${(i.issues || []).filter(x => !x.resolved).map(x => `<div class="alert warn"><div class="sp"><div class="t">${x.unit ? esc(L.unitName(i, x.unit)) : x.qty + '×'} needs repair</div><div class="d">${esc(x.note)} · ${fd(x.date)}${x.by ? ' · returned by ' + esc(x.by) : ''}</div></div><button class="sm pri" data-act="resolve" data-item="${i.id}" data-id="${x.id}">Fixed</button></div>`).join('')}
+    return `<h3>Maintenance</h3>${(i.issues || []).filter(x => !x.resolved).map(x => `<div class="alert warn"><div class="sp"><div class="t">${x.unit ? esc(L.unitName(i, x.unit)) : x.qty + '×'} needs repair ${x.functional ? '<span class="tag amb">functional</span>' : '<span class="tag red">non-functional</span>'}</div><div class="d">${esc(x.note)} · ${fd(x.date)}${x.by ? ' · returned by ' + esc(x.by) : ''}</div></div><button class="sm" data-act="togfn" data-item="${i.id}" data-id="${x.id}">${x.functional ? 'Mark non-functional' : 'Mark functional'}</button><button class="sm pri" data-act="resolve" data-item="${i.id}" data-id="${x.id}">Fixed</button></div>`).join('')}
       ${(i.tasks || []).map(k => { const due = L.taskDue(k), od = due < t; return `<div class="card row"><div class="sp">🔧 ${esc(k.name)} <span class="small muted">every ${k.everyDays} days</span><div class="small ${od ? '' : 'muted'}">${od ? '<span class="tag red">overdue</span> ' : ''}due ${fd(due)} · last done ${k.lastDone ? fd(k.lastDone) : 'never'}</div></div><button class="sm pri" data-act="taskdone" data-item="${i.id}" data-id="${k.id}">Done</button><button class="sm dng" data-act="taskdel" data-item="${i.id}" data-id="${k.id}">✕</button></div>`; }).join('')}
       <div class="row"><button class="sm" data-act="addtask" data-id="${i.id}">+ Regular maintenance task</button><button class="sm" data-act="issue" data-id="${i.id}">+ Report a problem</button></div>
       ${(i.history || []).length ? `<h3>Maintenance history</h3><div class="small">${i.history.slice(0, 8).map(h => `<div><span class="muted">${fd(h.date)}</span> ${esc(h.text)}</div>`).join('')}</div>` : ''}`;
@@ -1118,7 +1118,7 @@
     return `<div class="row"><h2 class="sp">Maintenance</h2><button class="pri" data-act="addtask">+ Regular task</button></div>
     <h3>Needs attention (${need.length})</h3>
     ${need.map(m => m.kind === 'issue'
-      ? `<div class="alert warn"><div class="sp"><div class="t">${m.issue.unit ? esc(L.unitName(m.item, m.issue.unit)) : m.issue.qty + '× ' + esc(m.item.name)} – repair</div><div class="d">${esc(m.issue.note) || 'No details'} · reported ${fd(m.issue.date)}${m.issue.by ? ' · returned by ' + esc(m.issue.by) : ''}</div></div><button class="sm pri" data-act="resolve" data-item="${m.item.id}" data-id="${m.issue.id}">Mark fixed</button></div>`
+      ? `<div class="alert warn"><div class="sp"><div class="t">${m.issue.unit ? esc(L.unitName(m.item, m.issue.unit)) : m.issue.qty + '× ' + esc(m.item.name)} – repair ${m.issue.functional ? '<span class="tag amb">functional</span>' : '<span class="tag red">non-functional</span>'}</div><div class="d">${esc(m.issue.note) || 'No details'} · reported ${fd(m.issue.date)}${m.issue.by ? ' · returned by ' + esc(m.issue.by) : ''}</div></div><button class="sm" data-act="togfn" data-item="${m.item.id}" data-id="${m.issue.id}">${m.issue.functional ? 'Mark non-functional' : 'Mark functional'}</button><button class="sm pri" data-act="resolve" data-item="${m.item.id}" data-id="${m.issue.id}">Mark fixed</button></div>`
       : `<div class="alert ${m.state === 'overdue' ? 'danger' : 'info'}"><div class="sp"><div class="t">${esc(m.item.name)}: ${esc(m.task.name)}</div><div class="d">${m.state === 'overdue' ? 'Overdue – was due' : 'Due'} ${fd(m.due)} (every ${m.task.everyDays} days)</div></div><button class="sm pri" data-act="taskdone" data-item="${m.item.id}" data-id="${m.task.id}">Done</button></div>`).join('') || '<div class="card">✅ Nothing needs maintenance.</div>'}
     <h3>All regular maintenance</h3>
     ${sched.length ? `<table><tr><th>Item</th><th>Task</th><th>Every</th><th>Last done</th><th>Next due</th></tr>${sched.map(m => `<tr><td>${esc(m.item.name)}</td><td>${esc(m.task.name)}</td><td>${m.task.everyDays}d</td><td>${m.task.lastDone ? fd(m.task.lastDone) : '–'}</td><td>${fd(m.due)} ${m.state === 'overdue' ? '<span class="tag red">overdue</span>' : m.state === 'due' ? '<span class="tag amb">soon</span>' : ''}</td></tr>`).join('')}</table>` : '<p class="muted">None set up. Examples: "Check pegs & guylines" every 90 days, "Test stove & hoses" every 180 days, "Check first aid kit expiry" every 30 days.</p>'}`;
@@ -1135,10 +1135,15 @@
   function textPrompt(title, label, cb) {
     dialog(`<h2>${title}</h2><form><label>${label}</label><input name="n"><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">OK</button></div></form>`, d => cb(d.n));
   }
+  function unitIssueForm(id, n) {
+    const it = item(id);
+    dialog(`<h2>Report a problem – ${esc(L.unitName(it, n))}</h2><form><label>What's wrong?</label><input name="note" required><label>Can it still be used?</label><select name="fn"><option value="">Non-functional – out of service until fixed</option><option value="functional">Functional – needs maintenance but still usable</option></select><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Report</button></div></form>`,
+      async d => { const r = await call('reportUnitIssue', id, n, d.note, d.fn === 'functional'); if (r.ok) { toast('Reported – it is now on the maintenance list'); setTimeout(() => unitDialog(id, n), 0); } return r; });
+  }
   function issueForm(id) {
     dialog(`<h2>Report a problem</h2><form><div class="two"><div><label>How many affected</label><input type="number" name="qty" min="1" value="1"></div><div><label>What's wrong?</label><input name="note" required></div></div>
-      <div class="small muted">Affected units are taken out of service until marked fixed.</div><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Report</button></div></form>`,
-      d => call('reportIssue', id, d.qty, d.note));
+      <label>Can it still be used?</label><select name="fn"><option value="">Non-functional – out of service until fixed</option><option value="functional">Functional – needs maintenance but still usable</option></select><div class="small muted">Non-functional units are taken out of service until marked fixed. Functional ones stay bookable but remain on the maintenance list.</div><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Report</button></div></form>`,
+      d => call('reportIssue', id, d.qty, d.note, d.fn === 'functional'));
   }
 
   /* settings */
@@ -1440,7 +1445,7 @@
     setlevels: e => levelsForm(e.id),
     movestate: e => moveForm(e.id),
     unit: e => unitDialog(e.item, e.n),
-    unitissue: e => { const it = item(e.item); textPrompt(`Report a problem – ${esc(L.unitName(it, +e.n))}`, "What's wrong?", async n => { if (!String(n || '').trim()) return { ok: false, error: "Say what's wrong." }; const r = await call('reportUnitIssue', e.item, e.n, n); if (r.ok) { toast('Reported – it is now on the maintenance list'); setTimeout(() => unitDialog(e.item, e.n), 0); } return r; }); },
+    unitissue: e => { const it = item(e.item); unitIssueForm(e.item, +e.n); },
     unitco: async e => {
       const b = S.bookings.find(x => x.id === e.booking);
       if (b && b.status === 'booked' && hasStates(item(b.itemId))) return checkoutForm(e.booking, async st => { const r = await call('scanCheckOut', e.booking, e.n, st); if (r.ok) { toast('Checked out'); setTimeout(() => unitDialog(e.item, e.n), 0); } return r; });
@@ -1513,6 +1518,7 @@
     addtask: e => taskForm(e.id), issue: e => issueForm(e.id),
     taskdone: e => textPrompt('Mark task done', 'Notes (optional)', async n => { const r = await call('completeTask', e.item, e.id, n); if (r.ok) toast('Logged – next due date reset'); return r; }),
     taskdel: async e => { if (!await ask('Remove this regular task?')) return; const r = await call('deleteTask', e.item, e.id); if (r.ok) itemDetail(e.item); else toast(r.error); },
+    togfn: async e => { const is = (item(e.item).issues || []).find(x => x.id === e.id); const r = await call('setIssueFunctional', e.item, e.id, !is.functional); if (r.ok) { toast(is.functional ? 'Marked non-functional – out of service' : 'Marked functional – still usable'); } else toast(r.error || 'Failed'); },
     resolve: e => textPrompt('Mark as fixed', 'What was done? (optional)', async n => { const r = await call('resolveIssue', e.item, e.id, n); if (r.ok) toast('Back in service'); return r; }),
     notify: async () => {
       if (prefs.notify) prefs.notify = false;

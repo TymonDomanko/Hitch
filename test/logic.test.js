@@ -744,4 +744,20 @@ t('importing numbered items keeps each asset ID, and IDs stay unique', () => {
   assert(!L.importItems(s, [{ name: 'Dome tent', total: 1, mode: 'merge' }], T).ok); // a tracked item needs its IDs
   L.saveItem(s, { name: 'Rope', total: 2 }, T); assert(!L.importItems(s, [{ name: 'Rope', total: 1, mode: 'merge', units: [U('R-1')] }], T).ok);
 });
+t('functional vs non-functional maintenance', () => {
+  const s = L.newState(); L.saveItem(s, { name: 'Stove', total: 3 }, T); const st = s.items[0];
+  assert(L.reportIssue(s, st.id, 1, 'dented', true, T).ok); // functional: still usable
+  assert.strictEqual(L.stock(st, s.bookings, T).inStore, 3); assert.strictEqual(L.stock(st, s.bookings, T).oos, 0);
+  assert.strictEqual(L.maintenanceList(s.items, T).filter(m => m.kind === 'issue').length, 1);
+  assert(L.reportIssue(s, st.id, 1, 'leaks', T).ok); // old call shape = non-functional
+  assert.strictEqual(L.stock(st, s.bookings, T).inStore, 2);
+  assert(L.setIssueFunctional(s, st.id, st.issues[0].id, false, T).ok); assert.strictEqual(L.stock(st, s.bookings, T).inStore, 1);
+  assert(L.setIssueFunctional(s, st.id, st.issues[1].id, true, T).ok); assert.strictEqual(L.stock(st, s.bookings, T).inStore, 2);
+  assert(L.resolveIssue(s, st.id, st.issues[0].id, '', T).ok); assert(!L.setIssueFunctional(s, st.id, st.issues[0].id, true, T).ok);
+  L.saveItem(s, { name: 'Tent', total: 3, tracked: true }, T); const t = s.items[1];
+  assert(L.reportUnitIssue(s, t.id, 1, 'zip stiff', true, T).ok); assert.strictEqual(L.unitInfo(s, t, 1).state, 'store');
+  const b = L.createBookings(s, { lines: [{ itemId: t.id, qty: 1 }], start: T, end: T, borrower: 'Cubs' }, T); assert(b.ok);
+  assert(L.scanCheckOut(s, s.bookings[0].id, 1, T).ok);
+  assert(L.reportUnitIssue(s, t.id, 2, 'pole snapped', T).ok); assert.strictEqual(L.unitInfo(s, t, 2).state, 'oos');
+});
 console.log(n + ' tests passed');
