@@ -143,6 +143,7 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
   r = await admin('/api/op', { op: 'replaceState', args: [{ items: [], bookings: [] }], today }); assert(r.ok && r.state.items.length === 0); ok('admin import/reset');
   r = await admin('/api/op', { op: 'replaceState', args: [{ items: [], bookings: [], kits: [{ id: 'k1', name: 'Camp kit', lines: [] }], teams: [{ id: 't1', name: 'Cubs', members: [] }], settings: { readyWarn: { early: 21, late: 3 } } }], today });
   assert.deepStrictEqual([r.state.kits.length, r.state.teams.length, r.state.settings.readyWarn.early], [1, 1, 21]); ok('importing a backup brings back kits, teams and settings');
+  await admin('/api/op', { op: 'replaceState', args: [{ items: [], bookings: [], teams: [], settings: {} }], today }); // leave nothing behind for the tests below
   // email digest settings (admin only; sending itself needs a Resend key, so only validation and the "not set up" path run here)
   r = await admin('/api/admin', { action: 'digestGet' }); assert(r.ok && r.cfg.enabled === false && r.emailReady === false); ok('digest: defaults');
   assert(!(await admin('/api/admin', { action: 'digestSave', enabled: true, to: 'not-an-email', freq: 'daily', soon: 7, tz: 'Australia/Sydney' })).ok);
