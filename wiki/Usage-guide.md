@@ -50,18 +50,20 @@ Month view of bookings and maintenance. Filter by **category** and by **item**; 
 - Items that aren't numbered have one label for all of them: scan it once and set the quantity on the next screen.
 - If you scan fewer tents than were booked, the whole booking still goes out. Scan the others later to record which they were.
 
+Admins choose who sees the Scan buttons under **Settings → Camera scanning**: everyone (the default), admins only, or off. When it's off, QR labels still open from the phone's own camera app and barcode scanners still work.
+
 The first time, the phone asks to allow the camera. If it was refused, allow it in the browser's settings for the site.
 
 ## Stocktake
-**Items → 📋 Stocktake.** An admin picks a date (or a few days). From then on **nobody can make a new booking that overlaps it**, stretch one over it, or move an event's return date over it, so as much gear as possible is on the shelf. Bookings made earlier stay, and are listed so you can ask people to move them. It shows on the calendar and the dashboard.
+**Items → 📋 Stocktake** (admins only). Pick a date (or a few days). From then on **nobody can make a new booking that overlaps it**, stretch one over it, or move an event's return date over it, so as much gear as possible is on the shelf. Bookings made earlier stay, and are listed so you can ask people to move them. Everyone sees the dates on the calendar, and is told why they can't book over them.
 
-Counting opens on the day. Admins and leaders can count at the same time, each on their own phone:
+Counting opens on the day. Several admins can count at the same time, each on their own phone:
 - For ordinary gear type how many are there, or press **✔ All 8** if it's right. For numbered gear tap each number you see. **None here** records that none were found.
 - **📷 Scan** counts by camera. Pick the location you're standing in first, and anything that belongs somewhere else is noted.
 - Gear that's out on a booking isn't counted as missing. If you find something that's still marked as out, it's flagged so you can return it.
 - If the signal drops, counts wait on the phone and are sent when it's back. Keep Hitch open until then.
 
-**Finish** (admins) lists what was different. Tick what Hitch should correct: ordinary gear gets the quantity you counted, and numbered gear that wasn't found goes out of service as "Missing at stocktake". Anything not counted is left alone. Finishing opens the dates for booking again. The last ten results are kept and can be downloaded as CSV.
+**Finish** lists what was different. Tick what Hitch should correct: ordinary gear gets the quantity you counted, and numbered gear that wasn't found goes out of service as "Missing at stocktake". Anything not counted is left alone. Finishing opens the dates for booking again. The last ten results are kept and can be downloaded as CSV.
 
 ## Maintenance
 Items returned damaged, or reported with **Report a problem**, go onto the maintenance list. Each problem is either:
@@ -79,7 +81,7 @@ Dashboard alerts cover: booked soon, due back, overdue, booked soon but previous
 
 ## Admin tasks (Settings)
 - **Team**: invite links, shared links, roles, passwords, emails, remove people.
-- **Email summary** and overdue reminders; **Ready-stock warnings**; **Expiry warnings** (default 60 and 30 days).
+- **Email summary** and overdue reminders; **Ready-stock warnings**; **Expiry warnings** (default 60 and 30 days); **Camera scanning** (who can use it).
 - **Backup / restore** JSON and CSV export; the **activity log** records who did what.
 - Everyone can change their own email under Settings → Change email (required on every account).
 

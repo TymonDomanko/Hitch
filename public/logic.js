@@ -94,6 +94,13 @@
     s.settings = s.settings || {}; s.settings.readyWarn = { early, late };
     log(s, `Ready-stock warnings set: heads-up ${early} days out, needs action ${late} days out`, today); return { ok: true };
   }
+  // Who gets the 📷 Scan buttons: everyone (the default), admins only, or nobody.
+  const cameraScan = s => ['admin', 'off'].includes((s.settings || {}).cameraScan) ? s.settings.cameraScan : 'all';
+  function setCameraScan(s, who, today) {
+    if (!['all', 'admin', 'off'].includes(who)) return { ok: false, error: 'Choose who can scan.' };
+    s.settings = s.settings || {}; s.settings.cameraScan = who;
+    log(s, `Camera scanning set to ${{ all: 'everyone', admin: 'admins only', off: 'off' }[who]}`, today); return { ok: true };
+  }
   function alerts(state, today, soonDays) {
     soonDays = soonDays || (state.settings && state.settings.soonDays) || 7;
     const horizon = addDays(today, soonDays);
@@ -1370,7 +1377,7 @@
     return s;
   }
 
-  const api = { stocktakeBlock, stocktakeOverlaps, saveStocktake, deleteStocktake, openStocktake, countStock, stocktakeReport, finishStocktake, repeatDates, createRepeat, cancelSeries, unitProblem, parseCost, setRepairCost, repairCost, repairReport, importItems, renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, expiredReqs, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, parseStates, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, companions, maxBookable, checklistLines, FAR, toISO, parse, addDays, diffDays, uid, newState, oos, holding, peak, available, stock,
+  const api = { cameraScan, setCameraScan, stocktakeBlock, stocktakeOverlaps, saveStocktake, deleteStocktake, openStocktake, countStock, stocktakeReport, finishStocktake, repeatDates, createRepeat, cancelSeries, unitProblem, parseCost, setRepairCost, repairCost, repairReport, importItems, renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, expiredReqs, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, parseStates, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, companions, maxBookable, checklistLines, FAR, toISO, parse, addDays, diffDays, uid, newState, oos, holding, peak, available, stock,
     overdueReminder, taskDue, maintenanceList, alerts, saveItem, deleteItem, createBooking, createBookings, cancelBooking, editBooking, checkOut, checkOutMany, returnMany,
     returnBooking, reportIssue, resolveIssue, setIssueFunctional, addTask, deleteTask, completeTask,
     savePatrol, deletePatrol, saveEvent, deleteEvent, saveEventPatrol, deleteEventPatrol, moveEventReturn, labelFor, membersFor, parseMembers };

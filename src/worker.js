@@ -20,7 +20,7 @@ const OPS = {
   importItems: 'admin', renewRegos: 'leader', saveItem: 'leader', createBooking: 'leader', createBookings: 'leader', checkOutMany: 'leader', returnMany: 'leader', cancelBooking: 'leader', cancelSeries: 'leader', setRepairCost: 'leader', editBooking: 'leader', setResponsible: 'leader', saveUnit: 'leader', checkOut: 'leader', returnBooking: 'leader',
   reportIssue: 'leader', reportUnitIssue: 'leader', setLevels: 'leader', moveState: 'leader', scanCheckOut: 'leader', resolveIssue: 'leader', setIssueFunctional: 'leader', addTask: 'leader', deleteTask: 'leader', completeTask: 'leader',
   saveKit: 'leader', deleteKit: 'leader', savePatrol: 'leader', deletePatrol: 'leader', saveEvent: 'leader', deleteEvent: 'leader', saveEventPatrol: 'leader', moveEventReturn: 'leader', deleteEventPatrol: 'leader',
-  deleteItem: 'admin', setReadyWarn: 'admin', setExpiryWarn: 'admin', saveTeam: 'admin', deleteTeam: 'admin', restoreItem: 'admin', undoCancel: 'leader', replaceState: 'admin', saveStocktake: 'admin', deleteStocktake: 'admin', finishStocktake: 'admin', countStock: 'leader',
+  deleteItem: 'admin', setReadyWarn: 'admin', setCameraScan: 'admin', setExpiryWarn: 'admin', saveTeam: 'admin', deleteTeam: 'admin', restoreItem: 'admin', undoCancel: 'leader', replaceState: 'admin', saveStocktake: 'admin', deleteStocktake: 'admin', finishStocktake: 'admin', countStock: 'admin',
 };
 const MAX_JSON = 1800000; // D1 rows are limited to 2 MB
 const DEMO_MAX_JSON = 400000; // the public demo is kept small

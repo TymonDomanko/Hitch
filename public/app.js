@@ -12,6 +12,7 @@
   const savePrefs = () => localStorage.setItem(PREFS, JSON.stringify(prefs));
   const can = () => me && me.role !== 'viewer';
   const isAdmin = () => me && me.role === 'admin';
+  const canScan = () => L.cameraScan(S) === 'all' || (L.cameraScan(S) === 'admin' && isAdmin()); // admins choose this in Settings
   async function api(path, body) {
     const opt = body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json', 'x-requested-with': 'scout' }, body: JSON.stringify(body) };
     if (body === undefined) opt.headers = { 'x-requested-with': 'scout' };
@@ -151,7 +152,7 @@
     if (!me.email) setTimeout(needEmail, 0);
     const urgent = me.role === 'admin' ? al.filter(a => a.level !== 'info').length : al.filter(a => a.bookingId && a.level !== 'info' && (S.bookings.find(b => b.id === a.bookingId) || {}).createdBy === me.name).length;
     const tabs = [['dashboard', me.role === 'admin' ? 'Dashboard' : 'Home'], ['calendar', 'Calendar'], ['bookings', me.role === 'admin' ? 'Bookings' : 'All bookings'], ['items', 'Items'], ['teams', 'Patrols & Events'], ['maint', 'Maintenance'], ['reports', 'Reports'], ['settings', 'Settings']].filter(([k]) => me.role === 'admin' || !(k === 'reports' || (k === 'maint' && !(me.role === 'leader' && myAccess().maintenance)) || (k === 'teams' && me.role === 'viewer')));
-    if (view === 'import' && !isAdmin()) view = 'settings';
+    if (view === 'import' && !isAdmin()) view = 'settings'; if (view === 'stocktake' && !isAdmin()) view = 'items';
     if (!tabs.some(([k]) => k === view) && view !== 'import' && view !== 'stocktake') view = 'dashboard';
     const tab = { import: 'settings', stocktake: 'items' }[view] || view;
     $('#nav').classList.toggle('open', menuOpen); $('#menubtn').style.visibility = ''; $('#quickadd').style.display = can() && S ? '' : 'none';
@@ -315,7 +316,7 @@
       for (const it of items) {
         const row = 2 + it.lane, col = `grid-column:${it.c0 + 1}/${it.c1 + 2};grid-row:${row}`;
         if (it.m) { h += `<span class="ev maint" data-act="day" data-d="${it.s}" style="${col}">🔧 ${esc(it.m.item.name)}</span>`; continue; }
-        if (it.k) { h += `<span class="ev stk" data-act="nav" data-v="stocktake" style="${col}">📋 Stocktake – no bookings</span>`; continue; }
+        if (it.k) { h += `<span class="ev stk" ${isAdmin() ? 'data-act="nav" data-v="stocktake"' : ''} style="${col}">📋 Stocktake – no bookings</span>`; continue; }
         const g = it.g, cls = g.status === 'returned' ? 'returned' : g.status === 'out' ? (g.end < t ? 'overdue' : 'out') : 'booked';
         h += `<span class="ev ${cls} ${g.start < ws ? 'cl' : ''} ${g.end > we ? 'cr' : ''}" data-act="event" data-k="${esc(g.key)}" title="${esc(g.title + ': ' + g.rows.map(r => r.b.qty + '× ' + r.it.name).join(', '))}" style="${col}">${esc(g.title)}</span>`;
       }
@@ -396,7 +397,7 @@
     const qq = bq.toLowerCase(), hit = b => !qq || [b.borrower, b.purpose, b.driver, b.createdBy, (item(b.itemId) || {}).name].join(' ').toLowerCase().includes(qq);
     const xs = S.bookings.filter(f).filter(hit).sort((a, b) => bkTab === 'past' ? b.end.localeCompare(a.end) : a.start.localeCompare(b.start));
     const shown = bkTab === 'active' ? foldSeries(xs) : (foldSeries.more = {}, xs);
-    return `<div class="row"><h2 class="sp">Bookings</h2>${can() ? `<button data-act="scan" data-m="out">📷 Scan</button><details class="bulk"><summary class="btn">Bulk ▾</summary><div class="menu"><button data-act="massbook">+ Mass booking</button><button data-act="masscheckout">✔ Mass check-out</button><button data-act="massreturn">↩ Mass return</button></div></details><button data-act="newbooking" class="pri">+ New booking</button>` : ''}</div>
+    return `<div class="row"><h2 class="sp">Bookings</h2>${can() ? `${canScan() ? '<button data-act="scan" data-m="out">📷 Scan</button>' : ''}<details class="bulk"><summary class="btn">Bulk ▾</summary><div class="menu"><button data-act="massbook">+ Mass booking</button><button data-act="masscheckout">✔ Mass check-out</button><button data-act="massreturn">↩ Mass return</button></div></details><button data-act="newbooking" class="pri">+ New booking</button>` : ''}</div>
     <input id="bq" type="search" placeholder="Search by person, item, patrol or purpose…" value="${esc(bq)}" style="margin-bottom:.5rem">
     <div class="tabs">${[['active', 'Out & upcoming'], ['overdue', 'Overdue'], ['past', 'History'], ['archive', 'Archive']].map(([k, n]) => `<button data-act="bktab" data-v="${k}" class="${bkTab === k ? 'on' : ''}">${n}</button>`).join('')}</div>
     ${bkTab === 'archive' ? archiveView() : shown.map(bookingCard).join('') || `<div class="card muted">${bq ? 'No bookings match that search.' : bkTab === 'overdue' ? '🎉 Nothing is overdue.' : bkTab === 'past' ? 'No history yet.' : 'No bookings yet. Tap <b>+ New booking</b> to reserve some gear.'}</div>`}`;
@@ -900,7 +901,7 @@
   function items() {
     const t = todayStr(), qq = q.toLowerCase();
     const xs = S.items.filter(i => (!catf || (catf === '__none__' ? !i.category : i.category === catf)) && (!qq || (i.name + ' ' + i.code + ' ' + i.category + ' ' + i.location + ' ' + (i.tracked ? Object.keys(i.units || {}).map(n => (i.units[n] || {}).reg || '').join(' ') : '')).toLowerCase().includes(qq))).sort((a, b) => a.name.localeCompare(b.name));
-    return `<div class="row"><h2 class="sp">Items</h2>${can() && S.items.some(isReg) ? '<button data-act="regos">🚗 Update regos</button>' : ''}<button data-act="scan" data-m="find">📷 Scan</button><button data-act="nav" data-v="stocktake">📋 Stocktake</button><button data-act="sheet">🖨 Print sheet</button><button data-act="allqr">🏷 QR labels</button><button class="pri" data-act="additem">+ Add item</button></div>
+    return `<div class="row"><h2 class="sp">Items</h2>${can() && S.items.some(isReg) ? '<button data-act="regos">🚗 Update regos</button>' : ''}${canScan() ? '<button data-act="scan" data-m="find">📷 Scan</button>' : ''}${isAdmin() ? '<button data-act="nav" data-v="stocktake">📋 Stocktake</button>' : ''}<button data-act="sheet">🖨 Print sheet</button><button data-act="allqr">🏷 QR labels</button><button class="pri" data-act="additem">+ Add item</button></div>
     ${kitsCard()}
     ${(() => { const v = L.totalValue(S); return v.total || S.items.some(i => typeof i.value === 'number') ? `<div class="small muted" style="margin:.2rem 0 .5rem">💲 Equipment value: <b>${money(v.total)}</b>${v.missing ? ` · ${v.missing} item${v.missing === 1 ? ' has' : 's have'} no value entered` : ''}</div>` : ''; })()}
     <div class="row" style="margin-bottom:.5rem"><input id="q" class="sp" placeholder="Search name, code, asset ID, category, location…" value="${esc(q)}">${categories().length ? `<select id="catf" style="width:auto;max-width:11rem"><option value="">All categories</option>${categories().map(c => `<option ${catf === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="__none__" ${catf === '__none__' ? 'selected' : ''}>(none)</option></select>` : ''}<select id="isort" style="width:auto" title="How to order the list"><option value="name" ${isort === 'name' ? 'selected' : ''}>Sort: Name</option><option value="id" ${isort === 'id' ? 'selected' : ''}>Sort: ID</option></select>${isort === 'id' ? `<label style="display:flex;gap:.3rem;align-items:center;margin:0;color:inherit;white-space:nowrap"><input type="checkbox" id="iper" ${iper ? 'checked' : ''}> One line per ID</label>` : ''}</div>
@@ -1188,7 +1189,7 @@
     stopCam(); if (scan.mode === 'out') massCheckoutForm(pre); else massReturnForm(pre);
   }
 
-  /* ---------- stocktake ---------- */
+  /* ---------- stocktake (admins only; everyone else just sees the blocked dates) ---------- */
   let stk = { loc: '', todo: false, q: '' }, stkQueue = [], stkBusy = false;
   const stkDates = k => k.start === k.end ? fd(k.start) : `${fd(k.start)} → ${fd(k.end)}`;
   // Counts are saved as they're made. If the signal drops they wait here and are sent again.
@@ -1220,21 +1221,21 @@
   const summaryTable = m => m.lines.length ? `<div style="overflow-x:auto"><table style="width:100%"><tr class="small muted"><th align="left">Item</th><th align="right">Expected</th><th align="right">Found</th><th align="left">What was different</th></tr>${m.lines.map(l => `<tr><td>${esc(l.name)}${l.location ? ` <span class="muted small">${esc(l.location)}</span>` : ''}</td><td align="right">${l.expected}</td><td align="right">${l.counted}</td><td class="small">${esc(l.note)}${l.fixed ? ` <span class="tag grn">${esc(l.fixed)}</span>` : ''}</td></tr>`).join('')}</table></div>` : '<p>✅ Everything counted was where it should be.</p>';
   function stocktake() {
     const t = todayStr(), all = S.stocktakes || [], open = L.openStocktake(S, t), plan = all.filter(k => !k.done && k !== open).sort((a, b) => a.start.localeCompare(b.start)), done = all.filter(k => k.done).slice().reverse();
-    const adm = k => isAdmin() ? `<button class="sm" data-act="stkedit" data-id="${k.id}">✎ Change</button><button class="sm dng" data-act="stkdel" data-id="${k.id}">✕</button>` : '';
+    const adm = k => `<button class="sm" data-act="stkedit" data-id="${k.id}">✎ Change</button><button class="sm dng" data-act="stkdel" data-id="${k.id}">✕</button>`;
     const over = k => { const xs = L.stocktakeOverlaps(S, k).filter(b => b.end >= t); return xs.length ? `<details class="small" style="margin-top:.4rem"><summary>⚠ ${xs.length} booking${xs.length === 1 ? '' : 's'} made earlier will still have gear away</summary>${xs.map(b => `<div>${b.qty}× ${esc((item(b.itemId) || {}).name)} – ${esc(b.borrower)} <span class="muted">${fd(b.start)} → ${fd(b.end)}</span></div>`).join('')}</details>` : '<div class="small muted">Nothing is booked over it.</div>'; };
-    let h = `<div class="row"><button data-act="nav" data-v="items">‹ Items</button><h2 class="sp">Stocktake</h2>${isAdmin() ? '<button class="pri" data-act="stkedit">+ Plan a stocktake</button>' : ''}</div>`;
-    if (!all.length) h += `<div class="card">Pick a date to count everything. Nobody can make a new booking over that date, so as much gear as possible is on the shelf.${isAdmin() ? '' : ' An admin can plan one.'}</div>`;
+    let h = `<div class="row"><button data-act="nav" data-v="items">‹ Items</button><h2 class="sp">Stocktake</h2><button class="pri" data-act="stkedit">+ Plan a stocktake</button></div>`;
+    if (!all.length) h += `<div class="card">Pick a date to count everything. Nobody can make a new booking over that date, so as much gear as possible is on the shelf.</div>`;
     if (open) {
       const r = L.stocktakeReport(S, open.id, t), qq = stk.q.toLowerCase(), here = r.rows.filter(x => (!stk.loc || x.location.trim() === stk.loc) && (!stk.todo || x.counted === null) && (!qq || x.name.toLowerCase().includes(qq))), groups = {};
       here.sort((a, b) => a.name.localeCompare(b.name)).forEach(x => { const l = x.location.trim(); (groups[l] = groups[l] || []).push(x); });
       const row = x => { const it = item(x.id), c = (open.counts || {})[x.id] || {}, cd = x.counted !== null, bad = cd && (x.missing || x.extra || x.outButHere.length);
         const st = !cd ? '' : bad ? `<span class="tag red">${[x.missing ? x.missing + ' missing' : '', x.extra ? x.extra + ' extra' : '', x.outButHere.length ? x.outButHere.map(n => '#' + n).join(', ') + ' marked as out' : ''].filter(Boolean).join(' · ')}</span>` : '<span class="tag grn">✔ all here</span>';
-        const ctl = !can() ? '' : it.tracked ? `<div class="chips">${Array.from({ length: it.total }, (_, i) => i + 1).map(n => { const on = (c.units || []).includes(n), h2 = L.unitInfo(S, it, n).held, tag = String(((it.units || {})[n] || {}).reg || ''); return `<button class="sm ${on ? 'pri' : ''}" aria-pressed="${on}" data-act="stkunit" data-id="${it.id}" data-n="${n}" data-on="${on ? 1 : ''}" ${h2 ? `title="Out with ${esc(h2.borrower)}"` : ''}>${on ? '✔ ' : ''}#${n}${tag ? ' ' + esc(tag) : ''}${h2 ? ' (out)' : ''}</button>`; }).join('')}<button class="sm" data-act="stknone" data-id="${it.id}">None here</button></div>`
+        const ctl = it.tracked ? `<div class="chips">${Array.from({ length: it.total }, (_, i) => i + 1).map(n => { const on = (c.units || []).includes(n), h2 = L.unitInfo(S, it, n).held, tag = String(((it.units || {})[n] || {}).reg || ''); return `<button class="sm ${on ? 'pri' : ''}" aria-pressed="${on}" data-act="stkunit" data-id="${it.id}" data-n="${n}" data-on="${on ? 1 : ''}" ${h2 ? `title="Out with ${esc(h2.borrower)}"` : ''}>${on ? '✔ ' : ''}#${n}${tag ? ' ' + esc(tag) : ''}${h2 ? ' (out)' : ''}</button>`; }).join('')}<button class="sm" data-act="stknone" data-id="${it.id}">None here</button></div>`
           : `<div class="row"><input type="number" min="0" data-stkqty="${it.id}" value="${cd ? c.qty : ''}" placeholder="?" aria-label="How many ${esc(it.name)}" style="width:80px"><button class="sm" data-act="stkall" data-id="${it.id}" data-q="${x.expected}">✔ All ${x.expected}</button></div>`;
         return `<div class="card" style="padding:.5rem .7rem;margin:.3rem 0"><div class="row"><div class="sp"><b>${esc(x.name)}</b> ${st}<div class="small muted">${x.expected} should be here${x.out ? ` · ${x.out} out` : ''}${cd && c.by ? ` · counted by ${esc(c.by)}` : ''}${x.misplaced.length ? ` · found in ${esc([...new Set(x.misplaced.map(m => m.loc))].join(', '))}` : ''}</div></div>${it.tracked ? '' : ctl}</div>${it.tracked ? ctl : ''}</div>`; };
       h += `<div class="card"><div class="row"><div class="sp"><b>Counting now</b> <span class="small muted">${stkDates(open)}</span>${open.note ? `<div class="small">${esc(open.note)}</div>` : ''}</div>${adm(open)}</div>${over(open)}
         <div class="bar" style="margin:.6rem 0 .2rem"><i class="b-in" style="width:${r.rows.length ? r.counted / r.rows.length * 100 : 0}%"></i></div><div class="row"><span class="sp small">${r.counted} of ${r.rows.length} counted${r.problems.length ? ` · <b>${r.problems.length} to look at</b>` : ''}</span>${isAdmin() ? `<button data-act="stkfinish" data-id="${open.id}" ${r.counted ? '' : 'disabled'}>Finish…</button>` : ''}</div></div>
-        <div class="row" style="margin:.6rem 0">${can() ? '<button class="pri" data-act="scan" data-m="count">📷 Scan</button>' : ''}<select id="stkloc" aria-label="Location" style="width:auto;max-width:12rem"><option value="">All locations</option>${locations().map(l => `<option ${stk.loc === l ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><input id="stkq" type="search" class="sp" placeholder="Find an item…" value="${esc(stk.q)}"><label style="display:flex;gap:.3rem;align-items:center;margin:0;color:inherit;white-space:nowrap"><input type="checkbox" id="stktodo" ${stk.todo ? 'checked' : ''}> Not counted yet</label></div>
+        <div class="row" style="margin:.6rem 0">${canScan() ? '<button class="pri" data-act="scan" data-m="count">📷 Scan</button>' : ''}<select id="stkloc" aria-label="Location" style="width:auto;max-width:12rem"><option value="">All locations</option>${locations().map(l => `<option ${stk.loc === l ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><input id="stkq" type="search" class="sp" placeholder="Find an item…" value="${esc(stk.q)}"><label style="display:flex;gap:.3rem;align-items:center;margin:0;color:inherit;white-space:nowrap"><input type="checkbox" id="stktodo" ${stk.todo ? 'checked' : ''}> Not counted yet</label></div>
         ${Object.keys(groups).sort((a, b) => !a - !b || a.localeCompare(b)).map(l => `<h3>${l ? '📍 ' + esc(l) : 'No location'}</h3>${groups[l].map(row).join('')}`).join('') || '<div class="card muted">Nothing to show.</div>'}`;
     }
     if (plan.length) h += `<h3>Planned</h3>${plan.map(k => `<div class="card"><div class="row"><div class="sp"><b>📋 ${stkDates(k)}</b>${k.note ? `<div class="small">${esc(k.note)}</div>` : ''}<div class="small muted">No new bookings then. Counting opens on ${fd(k.start)}.</div></div>${adm(k)}</div>${over(k)}</div>`).join('')}`;
@@ -1553,7 +1554,9 @@
       <div class="small muted" style="margin-top:.3rem">One person per link – it stops working once used.</div>
       <div class="row" style="margin-top:.8rem"><select id="shrole" style="width:auto"><option>viewer</option><option>leader</option></select><button data-act="sharedlink">+ Create shared link</button></div>
       <div class="small muted" style="margin-top:.3rem">One link for a group of people (leaders or viewers only). It works until it expires or reaches its limit; you can revoke it any time.</div>` : '<span class="muted">Loading…</span>'}</div>` : ''}
-    ${isAdmin() ? `<h3>Ready-stock warnings</h3><div class="card"><p class="small muted" style="margin-top:0">For items with states (e.g. gas bottles): when a booking is coming up and too few units are <b>ready</b> to cover it, warn that more are needed. Shared by the whole group.</p>
+    ${isAdmin() ? `<h3>Camera scanning</h3><div class="card"><p class="small muted" style="margin-top:0">Shows the 📷 Scan buttons, which read labels with the camera inside Hitch. When it's off, printed QR labels still open from the phone's own camera app, and USB or Bluetooth barcode scanners still work. Shared by the whole group.</p>
+      <div class="row"><select id="camwho" aria-label="Who can scan with the camera" style="width:auto">${[['all', 'Everyone'], ['admin', 'Admins only'], ['off', 'Off']].map(([v, l]) => `<option value="${v}" ${L.cameraScan(S) === v ? 'selected' : ''}>${l}</option>`).join('')}</select><button class="pri" data-act="camscan">Save</button></div></div>
+    <h3>Ready-stock warnings</h3><div class="card"><p class="small muted" style="margin-top:0">For items with states (e.g. gas bottles): when a booking is coming up and too few units are <b>ready</b> to cover it, warn that more are needed. Shared by the whole group.</p>
       <div class="two"><div><label style="margin-top:0">Heads-up this many days before</label><input type="number" id="rw-early" min="1" max="90" value="${L.readyWarn(S).early}"></div>
       <div><label style="margin-top:0">"Needs action" this many days before</label><input type="number" id="rw-late" min="1" max="90" value="${L.readyWarn(S).late}"></div></div>
       <div class="err" id="rw-err"></div><div class="row" style="margin-top:.6rem"><button class="pri" data-act="readywarn">Save</button></div></div>
@@ -1671,6 +1674,7 @@
     },
     setlevels: e => levelsForm(e.id),
     movestate: e => moveForm(e.id),
+    camscan: async () => { const r = await call('setCameraScan', $('#camwho').value); toast(r.ok ? 'Saved' : r.error); },
     scan: e => scanDialog(e.m || 'out'), scanmode: e => scanDialog(e.m), scango: () => scanGo(),
     scandel: e => { scan.list.splice(+e.i, 1); drawScan(); },
     stkedit: e => stkForm(e.id), stkfinish: e => stkFinish(e.id),
