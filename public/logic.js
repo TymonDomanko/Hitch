@@ -992,7 +992,7 @@
       if (!unitOk(it, n)) return { ok: false, error: 'That item is not tracked one by one, or that number does not exist.' };
       if ((b.back || []).includes(n)) return { ok: false, error: `${unitName(it, n)} has already been returned.` };
       const h = unitInfo(s, it, n).held; if (h && h !== b) return { ok: false, error: `${unitName(it, n)} is out with ${h.borrower}, not ${b.borrower}.` };
-      if (!h && new Set((b.units || []).concat(units)).size > b.qty) return { ok: false, error: `${unitName(it, n)} isn't on ${b.borrower}'s booking.` };
+      if (!h && new Set((b.units || []).concat(units)).size > b.qty) return { ok: false, error: `${unitName(it, n)} isn't on the booking for ${b.borrower}.` };
     }
     if (units.length > qty) return { ok: false, error: `${units.length} were scanned but only ${qty} are being returned.` };
     // checklist: each line is answered 'pass' or 'fail' (true counts as pass, for older clients)
@@ -1351,7 +1351,7 @@
     // a booking that brings its bundle: sleeping bags and their liners
     createBookings(s, { lines: [{ itemId: sleep.id, qty: 6 }], start: a(8), end: a(10), borrower: 'Cubs', purpose: 'Sleepover' }, a(-1));
     // a weekly booking, repair costs (one tent has cost more than it's worth), and a stocktake coming up
-    createBooking(s, { itemId: gaz.id, qty: 1, start: a(7), end: a(7), borrower: 'Joeys', purpose: 'Tuesday nights', repeat: { every: 7, until: a(63), skip: true } }, a(-1));
+    createBooking(s, { itemId: gaz.id, qty: 1, start: a(7), end: a(7), borrower: 'Joeys', purpose: 'Weekly night', repeat: { every: 7, until: a(63), skip: true } }, a(-1));
     reportUnitIssue(s, dome.id, 2, 'Two broken poles', a(-150)); resolveIssue(s, dome.id, dome.issues[dome.issues.length - 1].id, 'New pole set', 95, a(-140));
     reportUnitIssue(s, dome.id, 2, 'Zip failed', a(-45)); resolveIssue(s, dome.id, dome.issues[dome.issues.length - 1].id, 'Zip replaced by the sail maker', 165, a(-30));
     saveStocktake(s, { start: a(33), end: a(34), note: 'Yearly count. Please leave everything in its place.' }, t);

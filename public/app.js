@@ -16,8 +16,8 @@
     const opt = body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json', 'x-requested-with': 'scout' }, body: JSON.stringify(body) };
     if (body === undefined) opt.headers = { 'x-requested-with': 'scout' };
     let r;
-    try { r = await fetch(path, opt); } catch (e) { return { ok: false, error: 'No connection to the server – check your internet and try again.' }; }
-    const j = await r.json().catch(() => ({ ok: false, error: 'Unexpected server response.' }));
+    try { r = await fetch(path, opt); } catch (e) { return { ok: false, offline: true, error: 'No connection to the server – check your internet and try again.' }; }
+    const j = await r.json().catch(() => ({ ok: false, offline: true, error: 'Unexpected server response.' }));
     if (r.status === 401 && me && path !== '/api/login') { me = null; S = null; render(); }
     return j;
   }
@@ -152,13 +152,15 @@
     const urgent = me.role === 'admin' ? al.filter(a => a.level !== 'info').length : al.filter(a => a.bookingId && a.level !== 'info' && (S.bookings.find(b => b.id === a.bookingId) || {}).createdBy === me.name).length;
     const tabs = [['dashboard', me.role === 'admin' ? 'Dashboard' : 'Home'], ['calendar', 'Calendar'], ['bookings', me.role === 'admin' ? 'Bookings' : 'All bookings'], ['items', 'Items'], ['teams', 'Patrols & Events'], ['maint', 'Maintenance'], ['reports', 'Reports'], ['settings', 'Settings']].filter(([k]) => me.role === 'admin' || !(k === 'reports' || (k === 'maint' && !(me.role === 'leader' && myAccess().maintenance)) || (k === 'teams' && me.role === 'viewer')));
     if (view === 'import' && !isAdmin()) view = 'settings';
-    if (!tabs.some(([k]) => k === view) && view !== 'import') view = 'dashboard';
+    if (!tabs.some(([k]) => k === view) && view !== 'import' && view !== 'stocktake') view = 'dashboard';
+    const tab = { import: 'settings', stocktake: 'items' }[view] || view;
     $('#nav').classList.toggle('open', menuOpen); $('#menubtn').style.visibility = ''; $('#quickadd').style.display = can() && S ? '' : 'none';
-    $('#menulabel').textContent = (tabs.find(([k]) => k === (view === 'import' ? 'settings' : view)) || ['', 'Menu'])[1].replace(/\d+$/, '');
-    $('#nav').innerHTML = tabs.map(([k, n]) => `<button data-act="nav" data-v="${k}" ${(view === k || (view === 'import' && k === 'settings')) ? 'aria-current="page"' : ''} class="${(view === k || (view === 'import' && k === 'settings')) ? 'on' : ''}">${n}${k === 'dashboard' && urgent ? `<span class="badge">${urgent}</span>` : ''}</button>`).join('') + '<button class="navout" data-act="logout">Sign out</button>';
-    const foldKey = view === 'settings';
-    $('#view').innerHTML = (demoMode ? `<div class="card" style="background:#eef6ff;border-color:#9cc3ee"><div class="row"><span class="sp small">🧪 <b>Demo</b>: example data that resets every night. Email, passwords and team changes are switched off.</span><button class="sm" data-act="tour">Take the tour</button></div></div>` : '') + ({ dashboard, calendar, bookings, items, teams, maint, settings, reports, import: importView }[view])(al);
+    $('#menulabel').textContent = (tabs.find(([k]) => k === tab) || ['', 'Menu'])[1].replace(/\d+$/, '');
+    $('#nav').innerHTML = tabs.map(([k, n]) => `<button data-act="nav" data-v="${k}" ${tab === k ? 'aria-current="page"' : ''} class="${tab === k ? 'on' : ''}">${n}${k === 'dashboard' && urgent ? `<span class="badge">${urgent}</span>` : ''}</button>`).join('') + '<button class="navout" data-act="logout">Sign out</button>';
+    const typing = view === 'stocktake' && document.activeElement && document.activeElement.dataset.stkqty ? { id: document.activeElement.dataset.stkqty, v: document.activeElement.value } : null; // don't lose a half-typed count when someone else's count arrives
+    $('#view').innerHTML = (demoMode ? `<div class="card" style="background:#eef6ff;border-color:#9cc3ee"><div class="row"><span class="sp small">🧪 <b>Demo</b>: example data that resets every night. Email, passwords and team changes are switched off.</span><button class="sm" data-act="tour">Take the tour</button></div></div>` : '') + ({ dashboard, calendar, bookings, items, teams, maint, settings, reports, import: importView, stocktake }[view])(al);
     if (view === 'settings') foldSections();
+    if (typing) { const x = $(`[data-stkqty="${typing.id}"]`); if (x) { x.focus(); x.value = typing.v; } }
     tourHl();
     if (!tour && S && !localStorage.getItem('tour-done') && (demoMode || (isAdmin() && !S.items.length) || (!isAdmin() && S.items.length))) setTimeout(startTour, 400);
   }
@@ -208,6 +210,7 @@
     else if (a.type === 'shortfall' && b) btn = `${canEdit(b)?`<button class="sm" data-act="cancel" data-id="${b.id}">Cancel booking</button>`:''}`;
     else if (a.type === 'expiry' && can() && (item(a.itemId) || {}).kind) btn = `<button class="sm pri" data-act="regos">Update rego</button>`;
     else if (a.itemId && (a.type === 'issue' || a.type === 'taskOverdue' || a.type === 'taskDue')) btn = `<button class="sm" data-act="nav" data-v="maint">Maintenance</button>`;
+    else if (a.type === 'stocktake') btn = `<button class="sm" data-act="nav" data-v="stocktake">Stocktake</button>`;
     else if (a.itemId) btn = `<button class="sm" data-act="item" data-id="${a.itemId}">View</button>`;
     return `<div class="alert ${a.level}"><div class="sp"><div class="t">${esc(a.title)}</div><div class="d">${esc(a.detail)}</div></div>${btn}</div>`;
   }
@@ -269,7 +272,7 @@
     if (role === 'leader') {
       const acc = myAccess(), live = b => b.status === 'booked' || b.status === 'out';
       const mine = S.bookings.filter(b => mineB(b) && live(b)).sort((a, b) => a.start.localeCompare(b.start));
-      const mates = S.bookings.filter(b => !mineB(b) && b.createdBy && acc.mates.has(b.createdBy) && live(b)).sort((a, b) => a.start.localeCompare(b.start));
+      const mates = S.bookings.filter(b => !mineB(b) && b.createdBy && acc.mates.has(b.createdBy) && live(b)).sort((a, b) => a.start.localeCompare(b.start)), fold = foldSeries([...mine, ...mates]);
       const ids = new Set([...mine, ...mates].map(b => b.id));
       const mineAl = al.filter(a => (a.bookingId && ids.has(a.bookingId) && a.level !== 'info') || (acc.maintenance && ['issue', 'taskOverdue'].includes(a.type)));
       const todo = mine.filter(b => (b.status === 'out' && b.end <= L.addDays(t, 2)) || (b.status === 'booked' && b.start <= L.addDays(t, 2)));
@@ -277,8 +280,8 @@
       ${mineAl.length ? `<h3>Needs your attention</h3>${mineAl.map(alertHtml).join('')}` : ''}
       ${todo.length ? `<h3>Happening soon</h3>${todo.map(bookingCard).join('')}` : ''}
       <h3>My bookings <span class="muted small">(${mine.length})</span></h3>
-      ${mine.length ? mine.filter(b => !todo.includes(b)).map(bookingCard).join('') || '<p class="muted small">Everything of yours is listed above.</p>' : '<div class="card muted">You have nothing booked. Tap <b>+ New booking</b> to reserve gear, or see the <a href="#" data-act="nav" data-v="calendar">Calendar</a>.</div>'}
-      ${mates.length ? `<h3>${esc(acc.teams.map(t => t.name).join(', '))} <span class="muted small">(${mates.length})</span></h3>${mates.map(bookingCard).join('')}` : ''}`;
+      ${mine.length ? mine.filter(b => !todo.includes(b) && fold.includes(b)).map(bookingCard).join('') || '<p class="muted small">Everything of yours is listed above.</p>' : '<div class="card muted">You have nothing booked. Tap <b>+ New booking</b> to reserve gear, or see the <a href="#" data-act="nav" data-v="calendar">Calendar</a>.</div>'}
+      ${mates.length ? `<h3>${esc(acc.teams.map(t => t.name).join(', '))} <span class="muted small">(${mates.length})</span></h3>${mates.filter(b => fold.includes(b)).map(bookingCard).join('')}` : ''}`;
     }
     const soon = S.bookings.filter(b => b.status !== 'cancelled' && b.status !== 'returned' && b.end >= t && b.start <= L.addDays(t, 14)).sort((a, b) => a.start.localeCompare(b.start));
     return `${head}<h3>Coming up in the next 2 weeks</h3>${soon.map(bookingCard).join('') || '<div class="card muted">Nothing booked.</div>'}`;
@@ -301,7 +304,8 @@
       { const wsd = L.parse(ws); if (w >= 4 && wsd.getFullYear() * 12 + wsd.getMonth() > cal.y * 12 + cal.m) break; }
       const items = evs.filter(g => g.start <= we && g.end >= ws).map(g => ({ g, s: g.start > ws ? g.start : ws, e: g.end < we ? g.end : we }))
         .concat(maint.filter(m => m.due >= ws && m.due <= we && calShows(m.item.id)).map(m => ({ m, s: m.due, e: m.due })))
-        .sort((x, y) => x.s.localeCompare(y.s) || (y.e > x.e ? 1 : y.e < x.e ? -1 : 0));
+        .concat((S.stocktakes || []).filter(k => !k.done && k.start <= we && k.end >= ws).map(k => ({ k, s: k.start > ws ? k.start : ws, e: k.end < we ? k.end : we })))
+        .sort((x, y) => !x.k - !y.k || x.s.localeCompare(y.s) || (y.e > x.e ? 1 : y.e < x.e ? -1 : 0));
       const lanes = []; // lane -> last column used
       for (const it of items) { it.c0 = L.diffDays(ws, it.s); it.c1 = L.diffDays(ws, it.e); let l = lanes.findIndex(end => end < it.c0); if (l < 0) { l = lanes.length; lanes.push(-1); } lanes[l] = it.c1; it.lane = l; }
       const rows = Math.max(3, lanes.length);
@@ -311,6 +315,7 @@
       for (const it of items) {
         const row = 2 + it.lane, col = `grid-column:${it.c0 + 1}/${it.c1 + 2};grid-row:${row}`;
         if (it.m) { h += `<span class="ev maint" data-act="day" data-d="${it.s}" style="${col}">🔧 ${esc(it.m.item.name)}</span>`; continue; }
+        if (it.k) { h += `<span class="ev stk" data-act="nav" data-v="stocktake" style="${col}">📋 Stocktake – no bookings</span>`; continue; }
         const g = it.g, cls = g.status === 'returned' ? 'returned' : g.status === 'out' ? (g.end < t ? 'overdue' : 'out') : 'booked';
         h += `<span class="ev ${cls} ${g.start < ws ? 'cl' : ''} ${g.end > we ? 'cr' : ''}" data-act="event" data-k="${esc(g.key)}" title="${esc(g.title + ': ' + g.rows.map(r => r.b.qty + '× ' + r.it.name).join(', '))}" style="${col}">${esc(g.title)}</span>`;
       }
@@ -329,7 +334,7 @@
     const t = todayStr();
     const gs = L.bookingEvents(S, (b, it) => calShows(it.id)).filter(g => g.start <= ds && g.end >= ds);
     const ms = L.maintenanceList(S.items, t, 9999).filter(m => m.kind === 'task' && m.due === ds && calShows(m.item.id));
-    dialog(`<h2>${fd(ds)}</h2>${gs.map(g => `<div style="margin:.6rem 0"><div class="row"><b class="sp">${esc(g.title)}</b><span class="small muted">${fd(g.start)} → ${fd(g.end)}</span></div>${g.rows.map(r => bookingCard(r.b)).join('')}</div>`).join('') || '<p class="muted">No bookings.</p>'}
+    dialog(`<h2>${fd(ds)}</h2>${(S.stocktakes || []).filter(k => !k.done && k.start <= ds && k.end >= ds).map(k => `<div class="alert warn"><div class="sp"><div class="t">📋 Stocktake</div><div class="d">No new bookings on this date.${k.note ? ' ' + esc(k.note) : ''}</div></div></div>`).join('')}${gs.map(g => `<div style="margin:.6rem 0"><div class="row"><b class="sp">${esc(g.title)}</b><span class="small muted">${fd(g.start)} → ${fd(g.end)}</span></div>${g.rows.map(r => bookingCard(r.b)).join('')}</div>`).join('') || '<p class="muted">No bookings.</p>'}
       ${ms.map(m => `<div class="card">🔧 ${esc(m.item.name)}: ${esc(m.task.name)} due</div>`).join('')}
       <div class="row"><button class="pri" data-act="newbooking" data-d="${ds}">+ Book something</button><span class="sp"></span><button data-close>Close</button></div>`);
   }
@@ -381,7 +386,7 @@
     const edt = canEdit(b) ? `<button class="sm" data-act="editbooking" data-id="${b.id}">✎ Edit</button>` : '';
     return `<div class="card row tap" data-act="item" data-id="${b.itemId}"><div class="sp"><b>${b.qty}× ${esc(it.name)}</b> ${bookingStatus(b)}${b.status === 'out' && b.returned ? ` <span class="tag amb">${left} still out</span>` : ''}
       <div class="small muted">${esc(b.borrower)}${b.purpose ? ' · ' + esc(b.purpose) : ''} · ${fd(b.start)} → ${fd(b.end)}</div>
-      ${b.driver ? `<div class="small muted">🚗 ${esc(L.DRIVER)}: ${esc(b.driver)}</div>` : ''}${b.createdBy ? `<div class="small muted">👤 Responsible: ${esc(b.createdBy)}${canEdit(b) ? ` · <a href="#" data-act="handover" data-id="${b.id}">hand over</a>` : ''}</div>` : ''}${members(b)}${partners(b)}${checkSummary(b)}${stateSummary(b)}</div>${edt}${btns}</div>`;
+      ${b.driver ? `<div class="small muted">🚗 ${esc(L.DRIVER)}: ${esc(b.driver)}</div>` : ''}${b.createdBy ? `<div class="small muted">👤 Responsible: ${esc(b.createdBy)}${canEdit(b) ? ` · <a href="#" data-act="handover" data-id="${b.id}">hand over</a>` : ''}</div>` : ''}${members(b)}${partners(b)}${seriesTag(b)}${checkSummary(b)}${stateSummary(b)}</div>${edt}${btns}</div>`;
   }
   function bookings() {
     const t = todayStr();
@@ -390,10 +395,11 @@
       past: b => b.status === 'returned' || b.status === 'cancelled', archive: () => false }[bkTab];
     const qq = bq.toLowerCase(), hit = b => !qq || [b.borrower, b.purpose, b.driver, b.createdBy, (item(b.itemId) || {}).name].join(' ').toLowerCase().includes(qq);
     const xs = S.bookings.filter(f).filter(hit).sort((a, b) => bkTab === 'past' ? b.end.localeCompare(a.end) : a.start.localeCompare(b.start));
-    return `<div class="row"><h2 class="sp">Bookings</h2>${can() ? `<details class="bulk"><summary class="btn">Bulk ▾</summary><div class="menu"><button data-act="massbook">+ Mass booking</button><button data-act="masscheckout">✔ Mass check-out</button><button data-act="massreturn">↩ Mass return</button></div></details><button data-act="newbooking" class="pri">+ New booking</button>` : ''}</div>
+    const shown = bkTab === 'active' ? foldSeries(xs) : (foldSeries.more = {}, xs);
+    return `<div class="row"><h2 class="sp">Bookings</h2>${can() ? `<button data-act="scan" data-m="out">📷 Scan</button><details class="bulk"><summary class="btn">Bulk ▾</summary><div class="menu"><button data-act="massbook">+ Mass booking</button><button data-act="masscheckout">✔ Mass check-out</button><button data-act="massreturn">↩ Mass return</button></div></details><button data-act="newbooking" class="pri">+ New booking</button>` : ''}</div>
     <input id="bq" type="search" placeholder="Search by person, item, patrol or purpose…" value="${esc(bq)}" style="margin-bottom:.5rem">
     <div class="tabs">${[['active', 'Out & upcoming'], ['overdue', 'Overdue'], ['past', 'History'], ['archive', 'Archive']].map(([k, n]) => `<button data-act="bktab" data-v="${k}" class="${bkTab === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-    ${bkTab === 'archive' ? archiveView() : xs.map(bookingCard).join('') || `<div class="card muted">${bq ? 'No bookings match that search.' : bkTab === 'overdue' ? '🎉 Nothing is overdue.' : bkTab === 'past' ? 'No history yet.' : 'No bookings yet. Tap <b>+ New booking</b> to reserve some gear.'}</div>`}`;
+    ${bkTab === 'archive' ? archiveView() : shown.map(bookingCard).join('') || `<div class="card muted">${bq ? 'No bookings match that search.' : bkTab === 'overdue' ? '🎉 Nothing is overdue.' : bkTab === 'past' ? 'No history yet.' : 'No bookings yet. Tap <b>+ New booking</b> to reserve some gear.'}</div>`}`;
   }
   /* who is the booking for: patrol / event / event patrol / someone else */
   let as = {};
@@ -476,6 +482,32 @@
     const box = $('#drv-box'); if (!box) return; const need = items.filter(i => i.needsDriver);
     box.hidden = !need.length; $('#drv-in').required = need.length > 0; $('#drv-for').textContent = need.length ? '(required for ' + need.map(i => i.name).join(', ') + ')' : '';
   }
+  // "Repeat" on a new booking: every 1, 2 or 4 weeks until a date
+  const repeatBox = () => `<label>Repeat</label><select name="rp" id="rp-every"><option value="">Doesn't repeat</option><option value="7">Every week</option><option value="14">Every 2 weeks</option><option value="28">Every 4 weeks</option></select>
+      <div id="rp-more" hidden><label>Last one starts on or before</label><input type="date" name="rpuntil" id="rp-until">
+      <label style="display:flex;gap:.5rem;align-items:center;color:inherit;font-size:.95rem;margin-top:.5rem"><input type="checkbox" name="rpskip"> Skip dates that aren't free</label><div id="rp-sum" class="small muted" style="margin-top:.3rem"></div></div>`;
+  const readRepeat = d => d.rp ? { every: +d.rp, until: d.rpuntil, skip: d.rpskip === 'on' } : undefined;
+  const repeatToast = r => `Booked ${r.dates} dates${r.skipped.length ? ` – skipped ${r.skipped.map(fd).join(', ')}` : ''}`;
+  function bindRepeat() {
+    const ev = $('#rp-every'), un = $('#rp-until'), st = $('#bk-start'), en = $('#bk-end'); if (!ev) return;
+    const upd = () => {
+      $('#rp-more').hidden = !ev.value; un.required = !!ev.value; un.min = st.value || ''; if (st.value) un.max = L.addDays(st.value, 366);
+      if (ev.value && !un.value && st.value) un.value = L.addDays(st.value, ev.value * (ev.value === '7' ? 9 : 5));
+      if (!ev.value) return; const r = L.repeatDates(st.value, en.value, { every: ev.value, until: un.value });
+      $('#rp-sum').textContent = r.ok ? `${r.dates.length} bookings: ${fd(r.dates[0].start)}, ${fd(r.dates[1].start)}${r.dates.length > 2 ? ` … ${fd(r.dates[r.dates.length - 1].start)}` : ''}.${($('#dlg [name=co]') || {}).checked ? ' Only the first is checked out now.' : ''}` : r.error;
+    };
+    [ev, un, st, en].forEach(x => { x.addEventListener('input', upd); x.addEventListener('change', upd); }); if ($('#dlg [name=co]')) $('#dlg [name=co]').addEventListener('change', upd);
+  }
+  // Of a repeating booking only the next one is listed; the rest are behind "Show".
+  const openSeries = new Set();
+  function foldSeries(bs) {
+    const first = {}, more = {};
+    bs.filter(b => b.series && b.status === 'booked').sort((a, b) => a.start.localeCompare(b.start)).forEach(b => { const k = b.series + b.itemId; if (first[k]) more[first[k]] = (more[first[k]] || 0) + 1; else first[k] = b.id; });
+    foldSeries.more = more; const keep = new Set(Object.values(first));
+    return bs.filter(b => !b.series || b.status !== 'booked' || keep.has(b.id) || openSeries.has(b.series));
+  }
+  const seriesTag = b => { if (!b.series) return ''; const n = (foldSeries.more || {})[b.id] || 0, every = b.every === 7 ? 'every week' : `every ${b.every / 7} weeks`;
+    return `<div class="small muted">🔁 Repeats ${every}${n && b.status === 'booked' ? ` · ${n} more date${n === 1 ? '' : 's'} booked${view === 'bookings' || view === 'dashboard' ? ` · <a href="#" data-act="series" data-id="${b.series}">${openSeries.has(b.series) ? 'hide' : 'show'}</a>` : ''}` : ''}</div>`; };
   function bookingForm(pre, edit) {
     pre = pre || {};
     const out = !!edit && edit.status === 'out'; // already collected: only the return date and purpose can change
@@ -490,6 +522,7 @@
       <div id="as-box" ${out ? 'hidden' : ''}>${assignHtml()}</div>
       <label>Purpose (optional)</label><input name="purpose" value="${esc(edit ? edit.purpose : '')}" placeholder="e.g. Summer camp">
       ${driverBox(edit ? edit.driver : '')}
+      ${edit ? (edit.series ? '<p class="small muted">🔁 This changes only this date. The other repeats stay as they are.</p>' : '') : repeatBox()}
       ${edit ? '' : `<label style="display:flex;gap:.5rem;align-items:center;color:inherit;font-size:.95rem;margin-top:.7rem"><input type="checkbox" name="co"> <b style="white-space:nowrap">Check out now</b> <span class="muted small">(they're taking it away today – skips the separate check-out step)</span></label>`}
       <div id="co-states"></div>
       <div id="bk-av" class="small" style="margin-top:.5rem"></div><div class="err"></div>
@@ -501,13 +534,14 @@
           if (r.ok) toast('Booking updated'); return r;
         }
         const a = await resolveAssign(d); if (!a.ok) return a;
-        const bit = item(d.itemId), r = await call('createBooking', Object.assign({}, d, { assign: a.assign, checkOut: d.co === 'on', states: d.co === 'on' && hasStates(bit) ? readStates(bit, d, 'cst', L.readyOf(bit)) : undefined, extraStates: d.co === 'on' ? extraStatesFor([{ itemId: d.itemId, qty: parseInt(d.qty, 10) }], d) : undefined })); if (r.ok) toast((d.co === 'on' ? 'Booked and checked out' : 'Booked') + (r.bookings && r.bookings.length > 1 ? ` – ${r.bookings.length} bundled items` : '')); return r;
+        const bit = item(d.itemId), r = await call('createBooking', Object.assign({}, d, { repeat: readRepeat(d), assign: a.assign, checkOut: d.co === 'on', states: d.co === 'on' && hasStates(bit) ? readStates(bit, d, 'cst', L.readyOf(bit)) : undefined, extraStates: d.co === 'on' ? extraStatesFor([{ itemId: d.itemId, qty: parseInt(d.qty, 10) }], d) : undefined })); if (r.ok) toast(r.dates ? repeatToast(r) : (d.co === 'on' ? 'Booked and checked out' : 'Booked') + (r.bookings && r.bookings.length > 1 ? ` – ${r.bookings.length} bundled items` : '')); return r;
       });
-    bindAssign(); bindCheckoutNow();
+    bindAssign(); bindCheckoutNow(); bindRepeat();
     const upd = () => {
       const it = item($('#bk-item').value), s = $('#bk-start').value, e = $('#bk-end').value;
       { const grp = edit && edit.bundleGroup ? S.bookings.filter(x => x.bundleGroup === edit.bundleGroup).map(x => item(x.itemId)) : it ? [it].concat(L.needsOf(S, it).map(x => x.item)) : []; showDriver(grp.filter(Boolean)); }
       if (!it || !s || !e || e < s) { $('#bk-av').textContent = ''; return; }
+      { const k = L.stocktakeBlock(S, s, e, edit); if (k) { $('#bk-av').innerHTML = `<span class="tag red">📋 ${esc(k)}</span>`; return; } }
       const excl = {}; if (edit) S.bookings.filter(x => edit.bundleGroup ? x.bundleGroup === edit.bundleGroup : x.id === edit.id).forEach(x => { excl[x.itemId] = x.id; });
       const mb = L.maxBookable(S, it, s, e, todayStr(), excl), av = mb.max, parts = mb.parts;
       $('#bk-av').innerHTML = parts.length === 1 ? `<span class="tag ${av ? 'grn' : 'red'}">${av} of ${it.total} available</span> for those dates`
@@ -535,6 +569,7 @@
       <div><label>Until (returned by)</label><input type="date" name="end" id="bk-end" value="${pre.end || pre.start || t}" required></div></div>
       <div id="as-box">${assignHtml()}</div>
       <label>Purpose (optional)</label><input name="purpose" placeholder="e.g. Summer camp">
+      ${repeatBox()}
       <label style="display:flex;gap:.5rem;align-items:center;color:inherit;font-size:.95rem;margin-top:.7rem"><input type="checkbox" name="co"> <b style="white-space:nowrap">Check out now</b> <span class="muted small">(they're taking it away today – skips the separate check-out step)</span></label>
       ${(S.kits || []).length ? `<div class="card" style="background:#f7faf8"><label style="margin-top:0">Start from a standard kit</label><div class="row"><select id="mb-kit" class="sp">${S.kits.map(k => `<option value="${k.id}">${esc(k.name)}</option>`).join('')}</select><button type="button" data-act="addkit">Fill in</button></div>
         <div class="small muted" id="mb-kitnote" style="margin-top:.3rem">${esc(S.kits[0].note || '')}</div>
@@ -550,10 +585,10 @@
         const lines = Object.keys(d).filter(k => k.startsWith('q_') && parseInt(d[k], 10) > 0).map(k => { const it = item(k.slice(2)); return { itemId: k.slice(2), qty: parseInt(d[k], 10), states: d.co === 'on' && hasStates(it) ? readStates(it, d, `ms_${it.id}_`, L.readyOf(it)) : undefined }; });
         if (!lines.length) return { ok: false, error: 'Enter a quantity for at least one item.' };
         const a = await resolveAssign(d); if (!a.ok) return a;
-        const r = await call('createBookings', { assign: a.assign, borrower: d.borrower, start: d.start, end: d.end, purpose: d.purpose, driver: d.driver, lines, checkOut: d.co === 'on', extraStates: d.co === 'on' ? extraStatesFor(lines.slice().sort((x, y) => x.itemId.localeCompare(y.itemId)), d) : undefined });
-        if (r.ok) toast(`${d.co === 'on' ? 'Booked and checked out' : 'Booked'} ${r.count} item${r.count === 1 ? '' : 's'}${r.count > lines.length ? ' (incl. bundled items)' : ''}`); return r;
+        const r = await call('createBookings', { assign: a.assign, borrower: d.borrower, start: d.start, end: d.end, purpose: d.purpose, driver: d.driver, lines, repeat: readRepeat(d), checkOut: d.co === 'on', extraStates: d.co === 'on' ? extraStatesFor(lines.slice().sort((x, y) => x.itemId.localeCompare(y.itemId)), d) : undefined });
+        if (r.ok) toast(r.dates ? repeatToast(r) : `${d.co === 'on' ? 'Booked and checked out' : 'Booked'} ${r.count} item${r.count === 1 ? '' : 's'}${r.count > lines.length ? ' (incl. bundled items)' : ''}`); return r;
       });
-    bindAssign(); bindCheckoutNow();
+    bindAssign(); bindCheckoutNow(); bindRepeat();
     { const ks = $('#mb-kit'); if (ks) ks.onchange = () => { $('#mb-kitnote').textContent = ((S.kits || []).find(k => k.id === ks.value) || {}).note || ''; }; }
     const upd = () => {
       const s0 = $('#bk-start').value, e0 = $('#bk-end').value, ok = s0 && e0 && e0 >= s0;
@@ -579,6 +614,7 @@
       }
       showDriver([...new Set(S.items.filter(i => (parseInt(($(`#dlg [name="q_${i.id}"]`) || {}).value, 10) || 0) > 0).flatMap(i => [i].concat(L.needsOf(S, i).map(x => x.item))))]);
       document.dispatchEvent(new Event('input'));
+      { const k = ok && L.stocktakeBlock(S, s0, e0); if (k) { $('#mb-sum').innerHTML = `<span class="tag red">📋 ${esc(k)}</span>`; return; } }
       $('#mb-sum').textContent = n ? `${n} item type${n === 1 ? '' : 's'}, ${u} unit${u === 1 ? '' : 's'} selected` : 'Nothing selected yet.';
     };
     $('#dlg form').addEventListener('input', e => {
@@ -609,37 +645,40 @@
       document.querySelectorAll('#dlg .mm-grp').forEach(g => { let any = false; g.querySelectorAll('.mm-row').forEach(r => { const hit = r.dataset.n.includes(q) || g.dataset.n.includes(q); r.style.display = hit ? '' : 'none'; any = any || hit; }); g.style.display = any ? '' : 'none'; });
     });
   }
-  function massCheckoutForm() {
-    const t = todayStr(), bs = S.bookings.filter(b => b.status === 'booked' && b.end >= t).sort((a, b) => a.start.localeCompare(b.start));
+  // pre: what was just scanned, { bookingId: { units: [numbers], qty } }. Only those bookings are listed, ready ticked.
+  const scannedNote = (b, p) => p && p.units.length ? `<div class="small muted" style="margin-left:1.4rem">📷 ${p.units.slice().sort((x, y) => x - y).map(n => '#' + n).join(', ')}${b.status === 'booked' && (b.units || []).length + p.units.length < b.qty ? ` · <b>all ${b.qty} will be marked as out</b>, but only ${p.units.length} scanned` : ''}</div>` : '';
+  function massCheckoutForm(pre) {
+    const t = todayStr(), bs = (pre ? S.bookings.filter(b => pre[b.id]) : foldSeries(S.bookings.filter(b => b.status === 'booked' && b.end >= t))).sort((a, b) => a.start.localeCompare(b.start));
     if (!bs.length) return toast('Nothing is waiting to be collected.');
-    dialog(`<h2>Mass check-out</h2><p class="small muted" style="margin-top:0">Tick everything being handed over. If any item can't be checked out, none are.</p><form>
+    dialog(`<h2>${pre ? 'Check out what you scanned' : 'Mass check-out'}</h2><p class="small muted" style="margin-top:0">Tick everything being handed over. If any item can't be checked out, none are.</p><form>
       <div class="row"><input id="mm-q" type="search" placeholder="Filter by person, patrol or item…" class="sp"><label style="margin:0;color:inherit"><input type="checkbox" data-all> All</label></div>
       <div style="max-height:52vh;overflow:auto;margin-top:.4rem">${groupBy(bs).map(([who, rows]) => `<div class="card mm-grp" data-n="${esc(who.toLowerCase())}"><label style="margin:0;color:inherit"><input type="checkbox" data-grp="${esc(who)}"> <b>${esc(who)}</b></label>
-        ${rows.map(b => { const it = item(b.itemId) || { name: '?' }, later = b.start > t; return `<label class="mm-row" data-n="${esc(it.name.toLowerCase())}" style="display:flex;gap:.5rem;align-items:center;color:inherit;margin:.3rem 0 0 1.4rem"><input type="checkbox" name="c_${b.id}" data-in="${esc(who)}" ${later ? '' : 'checked'}> <span>${b.qty}× ${esc(it.name)} <span class="small muted">${fd(b.start)} → ${fd(b.end)}</span>${later ? ' <span class="tag blu">starts later</span>' : ''}</span></label>${hasStates(it) ? `<input type="hidden" name="q_${b.id}" value="${b.qty}"><div style="margin-left:1.4rem">${stateRowHtml(it, 's_' + b.id + '_', b.id, b.qty, L.readyOf(it))}</div>` : ''}`; }).join('')}</div>`).join('')}</div>
+        ${rows.map(b => { const it = item(b.itemId) || { name: '?' }, later = b.start > t; return `<label class="mm-row" data-n="${esc(it.name.toLowerCase())}" style="display:flex;gap:.5rem;align-items:center;color:inherit;margin:.3rem 0 0 1.4rem"><input type="checkbox" name="c_${b.id}" data-in="${esc(who)}" ${later && !pre ? '' : 'checked'}> <span>${b.qty}× ${esc(it.name)} <span class="small muted">${fd(b.start)} → ${fd(b.end)}</span>${later ? ' <span class="tag blu">starts later</span>' : ''}</span></label>${scannedNote(b, pre && pre[b.id])}${hasStates(it) && b.status === 'booked' ? `<input type="hidden" name="q_${b.id}" value="${b.qty}"><div style="margin-left:1.4rem">${stateRowHtml(it, 's_' + b.id + '_', b.id, b.qty, L.readyOf(it))}</div>` : ''}`; }).join('')}</div>`).join('')}</div>
       <div id="mm-sum" class="small muted"></div><div class="err"></div>
       <div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Check out selected</button></div></form>`,
       async d => {
-        const ids = Object.keys(d).filter(k => k.startsWith('c_')).map(k => k.slice(2)).map(id => { const it = item((S.bookings.find(x => x.id === id) || {}).itemId); return hasStates(it) ? { id, states: readStates(it, d, `s_${id}_`, L.readyOf(it)) } : id; });
-        const r = await call('checkOutMany', ids); if (r.ok) toast(`Checked out ${r.count} booking${r.count === 1 ? '' : 's'}`); return r;
+        const ids = Object.keys(d).filter(k => k.startsWith('c_')).map(k => k.slice(2)).map(id => { const it = item((S.bookings.find(x => x.id === id) || {}).itemId); const units = pre && pre[id] ? pre[id].units : []; return hasStates(it) || units.length ? { id, units, states: hasStates(it) && d['q_' + id] ? readStates(it, d, `s_${id}_`, L.readyOf(it)) : undefined } : id; });
+        const r = await call('checkOutMany', ids); if (r.ok) { if (pre) scan = null; toast(`Checked out ${r.count} booking${r.count === 1 ? '' : 's'}`); } return r;
       });
     groupToggle(); $('#dlg form').dispatchEvent(new Event('change'));
   }
-  function massReturnForm() {
-    const t = todayStr(), bs = S.bookings.filter(b => b.status === 'out').sort((a, b) => a.end.localeCompare(b.end));
+  function massReturnForm(pre) {
+    const t = todayStr(), bs = S.bookings.filter(b => b.status === 'out' && (!pre || pre[b.id])).sort((a, b) => a.end.localeCompare(b.end));
     if (!bs.length) return toast('Nothing is out at the moment.');
-    dialog(`<h2>Mass return</h2><p class="small muted" style="margin-top:0">Tick what's coming back. Change the number if some are missing (the rest stay out), and note anything damaged – it goes on the maintenance list. If any line is wrong, nothing is returned.</p><form>
+    dialog(`<h2>${pre ? 'Return what you scanned' : 'Mass return'}</h2><p class="small muted" style="margin-top:0">Tick what's coming back. Change the number if some are missing (the rest stay out), and note anything damaged – it goes on the maintenance list. If any line is wrong, nothing is returned.</p><form>
       <div class="row"><input id="mm-q" type="search" placeholder="Filter by person, patrol or item…" class="sp"><label style="margin:0;color:inherit"><input type="checkbox" data-all> All</label></div>
       <div style="max-height:52vh;overflow:auto;margin-top:.4rem">${groupBy(bs).map(([who, rows]) => `<div class="card mm-grp" data-n="${esc(who.toLowerCase())}"><label style="margin:0;color:inherit"><input type="checkbox" data-grp="${esc(who)}"> <b>${esc(who)}</b></label>
-        ${rows.map(b => { const it = item(b.itemId) || { name: '?', checklist: '' }, left = b.qty - (b.returned || 0);
-          return `<div class="mm-row" data-n="${esc(it.name.toLowerCase())}" style="margin:.4rem 0 0 1.4rem;padding-top:.3rem;border-top:1px solid var(--bd)"><label style="display:flex;gap:.5rem;align-items:center;color:inherit;margin:0"><input type="checkbox" name="r_${b.id}" data-in="${esc(who)}"> <span>${left}× ${esc(it.name)} ${b.end < t ? '<span class="tag red">overdue</span>' : `<span class="small muted">due ${fd(b.end)}</span>`}</span></label>
-          <div class="row small" style="margin-top:.25rem"><span>Returning</span><input type="number" name="q_${b.id}" min="1" max="${left}" value="${left}" style="width:64px"><span>Damaged</span><input type="number" name="d_${b.id}" min="0" max="${left}" value="0" style="width:64px"><input name="n_${b.id}" placeholder="What's wrong? (if damaged)" class="sp" style="min-width:140px"></div>
+        ${rows.map(b => { const it = item(b.itemId) || { name: '?', checklist: '' }, left = b.qty - (b.returned || 0), back = pre ? Math.min(left, pre[b.id].units.length || left) : left;
+          return `<div class="mm-row" data-n="${esc(it.name.toLowerCase())}" style="margin:.4rem 0 0 1.4rem;padding-top:.3rem;border-top:1px solid var(--bd)"><label style="display:flex;gap:.5rem;align-items:center;color:inherit;margin:0"><input type="checkbox" name="r_${b.id}" data-in="${esc(who)}" ${pre ? 'checked' : ''}> <span>${left}× ${esc(it.name)} ${b.end < t ? '<span class="tag red">overdue</span>' : `<span class="small muted">due ${fd(b.end)}</span>`}</span></label>${scannedNote(b, pre && pre[b.id])}
+          <div class="row small" style="margin-top:.25rem"><span>Returning</span><input type="number" name="q_${b.id}" min="1" max="${left}" value="${back}" style="width:64px"><span>Damaged</span><input type="number" name="d_${b.id}" min="0" max="${left}" value="0" style="width:64px"><input name="n_${b.id}" placeholder="What's wrong? (if damaged)" class="sp" style="min-width:140px"></div>
  ${(it.returnStates || []).length ? `<div class="small" data-states="${b.id}" style="margin-top:.25rem"><div class="row"><span class="muted">Condition:</span>${it.returnStates.map((nm, i) => `<label style="margin:0;color:inherit;display:flex;gap:.25rem;align-items:center">${esc(nm)} <input type="number" name="s_${b.id}_${i}" min="0" value="0" style="width:60px"></label>`).join('')}</div><div class="row" style="margin-top:.2rem">${it.returnStates.map((nm, i) => `<button type="button" class="sm" data-act="allstate" data-scope="${b.id}" data-i="${i}">All ${esc(nm)}</button>`).join('')}<span class="sp"></span><span class="muted" data-statesum="${b.id}"></span></div></div>` : ''}
           ${L.checklistLines(it).length ? `<details class="small" data-chk="${b.id}" ${it.checklistRequired ? 'open' : ''}><summary class="muted">Return checklist ${it.checklistRequired ? '<span class="tag red">compulsory – pass or fail each</span>' : '(optional)'}</summary>${checkRows(L.checklistLines(it), 'k_' + b.id + '_', false)}<button type="button" class="sm" data-act="allpass" data-scope="${b.id}">✔ Mark all pass</button></details>` : ''}</div>`; }).join('')}</div>`).join('')}</div>
       <div id="mm-sum" class="small muted"></div><div class="err"></div>
       <div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Return selected</button></div></form>`,
       async d => {
-        const entries = Object.keys(d).filter(k => k.startsWith('r_')).map(k => { const id = k.slice(2); const bk = S.bookings.find(x => x.id === id), n = L.checklistLines(item(bk.itemId)).length; return { id, qty: parseInt(d['q_' + id], 10), damaged: [{ qty: d['d_' + id], note: d['n_' + id] }], checks: Array.from({ length: n }, (_, i) => d[`k_${id}_${i}`] || ''), states: readStates(item(bk.itemId), d, `s_${id}_`) }; });
+        const entries = Object.keys(d).filter(k => k.startsWith('r_')).map(k => { const id = k.slice(2); const bk = S.bookings.find(x => x.id === id), n = L.checklistLines(item(bk.itemId)).length; return { id, units: pre && pre[id] ? pre[id].units : undefined, qty: parseInt(d['q_' + id], 10), damaged: [{ qty: d['d_' + id], note: d['n_' + id] }], checks: Array.from({ length: n }, (_, i) => d[`k_${id}_${i}`] || ''), states: readStates(item(bk.itemId), d, `s_${id}_`) }; });
         const r = await call('returnMany', entries);
+        if (r.ok && pre) scan = null;
         if (r.ok) toast(`Returned ${r.count} booking${r.count === 1 ? '' : 's'}` + (r.flagged ? ` – ${r.flagged} added to maintenance` : '')); return r;
       });
     groupToggle(); $('#dlg form').dispatchEvent(new Event('change'));
@@ -861,7 +900,7 @@
   function items() {
     const t = todayStr(), qq = q.toLowerCase();
     const xs = S.items.filter(i => (!catf || (catf === '__none__' ? !i.category : i.category === catf)) && (!qq || (i.name + ' ' + i.code + ' ' + i.category + ' ' + i.location + ' ' + (i.tracked ? Object.keys(i.units || {}).map(n => (i.units[n] || {}).reg || '').join(' ') : '')).toLowerCase().includes(qq))).sort((a, b) => a.name.localeCompare(b.name));
-    return `<div class="row"><h2 class="sp">Items</h2>${can() && S.items.some(isReg) ? '<button data-act="regos">🚗 Update regos</button>' : ''}<button data-act="sheet">🖨 Print sheet</button><button data-act="allqr">🏷 QR labels</button><button class="pri" data-act="additem">+ Add item</button></div>
+    return `<div class="row"><h2 class="sp">Items</h2>${can() && S.items.some(isReg) ? '<button data-act="regos">🚗 Update regos</button>' : ''}<button data-act="nav" data-v="stocktake">📋 Stocktake</button><button data-act="sheet">🖨 Print sheet</button><button data-act="allqr">🏷 QR labels</button><button class="pri" data-act="additem">+ Add item</button></div>
     ${kitsCard()}
     ${(() => { const v = L.totalValue(S); return v.total || S.items.some(i => typeof i.value === 'number') ? `<div class="small muted" style="margin:.2rem 0 .5rem">💲 Equipment value: <b>${money(v.total)}</b>${v.missing ? ` · ${v.missing} item${v.missing === 1 ? ' has' : 's have'} no value entered` : ''}</div>` : ''; })()}
     <div class="row" style="margin-bottom:.5rem"><input id="q" class="sp" placeholder="Search name, code, asset ID, category, location…" value="${esc(q)}">${categories().length ? `<select id="catf" style="width:auto;max-width:11rem"><option value="">All categories</option>${categories().map(c => `<option ${catf === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="__none__" ${catf === '__none__' ? 'selected' : ''}>(none)</option></select>` : ''}<select id="isort" style="width:auto" title="How to order the list"><option value="name" ${isort === 'name' ? 'selected' : ''}>Sort: Name</option><option value="id" ${isort === 'id' ? 'selected' : ''}>Sort: ID</option></select>${isort === 'id' ? `<label style="display:flex;gap:.3rem;align-items:center;margin:0;color:inherit;white-space:nowrap"><input type="checkbox" id="iper" ${iper ? 'checked' : ''}> One line per ID</label>` : ''}</div>
@@ -1023,7 +1062,7 @@
     S.bookings.filter(b => b.itemId === it.id && (b.units || []).includes(n) && b.status !== 'cancelled' && b.status !== 'booked').forEach(b => {
       const late = b.status === 'returned' && b.returnedAt && b.returnedAt > b.end;
       ev.push({ d: b.start, t: `🚚 ${b.status === 'out' ? 'Out with' : 'Used by'} <b>${esc(b.borrower)}</b>, ${fd(b.start)} → ${fd(b.end)}${b.driver ? ' · ' + esc(b.driver) + ' driving' : ''}${late ? ' <span class="tag amb">returned late</span>' : ''}` }); });
-    (it.issues || []).filter(x => x.unit === n).forEach(x => { ev.push({ d: x.date, t: `🔧 Problem: ${esc(x.note)}` }); if (x.resolved) ev.push({ d: x.resolvedOn || x.date, t: `✔ Fixed: ${esc(x.note)}${x.fix ? ' → ' + esc(x.fix) : ''}` }); });
+    (it.issues || []).filter(x => x.unit === n).forEach(x => { ev.push({ d: x.date, t: `🔧 Problem: ${esc(x.note)}` }); if (x.resolved) ev.push({ d: x.resolvedOn || x.date, t: `✔ Fixed: ${esc(x.note)}${x.fix ? ' → ' + esc(x.fix) : ''}${x.cost ? ' · ' + money(x.cost) : ''}` }); });
     ((u && u.log) || []).forEach(l => ev.push({ d: l.date, t: `✎ ${esc(l.text)}${l.by ? ' <span class="muted">– ' + esc(l.by) + '</span>' : ''}` }));
     ev.sort((a, b) => b.d.localeCompare(a.d));
     return ev.length ? `<h3>History</h3><div class="small" style="max-height:30vh;overflow:auto">${ev.slice(0, 40).map(e => `<div style="padding:.15rem 0"><span class="muted">${fd(e.d)}</span> ${e.t}</div>`).join('')}</div>` : '';
@@ -1040,7 +1079,7 @@
     const done = (it.issues || []).filter(x => x.resolved && x.unit === n).slice(-3).reverse();
     dialog(`<div class="row"><h2 class="sp">${esc(L.unitName(it, n))}</h2>${tag}</div>${it.code ? `<div class="small muted">${esc(it.code)}</div>` : ''}
       ${unitFacts(it, n)}${editor ? `<div class="row" style="margin:.3rem 0"><button class="sm" data-act="unitdetails" data-item="${it.id}" data-n="${n}">✎ Details &amp; dates</button></div>` : ''}
-      ${u.issues.map(x => `<div class="alert warn"><div class="sp"><div class="t">Problem: ${esc(x.note)} ${x.functional ? '<span class="tag amb">functional</span>' : '<span class="tag red">non-functional</span>'}</div><div class="d">reported ${fd(x.date)}${x.by ? ' by ' + esc(x.by) : ''}</div></div>${editor ? `<button class="sm" data-act="togfn" data-item="${it.id}" data-id="${x.id}">${x.functional ? 'Mark non-functional' : 'Mark functional'}</button><button class="sm pri" data-act="resolve" data-item="${it.id}" data-id="${x.id}">Fixed</button>` : ''}</div>`).join('')}
+      ${u.issues.map(x => `<div class="alert warn"><div class="sp"><div class="t">Problem: ${esc(x.note)} ${x.functional ? '<span class="tag amb">functional</span>' : '<span class="tag red">non-functional</span>'}</div><div class="d">reported ${fd(x.date)}${x.by ? ' by ' + esc(x.by) : ''}</div></div>${editor ? `<button class="sm" data-act="togfn" data-n="${n}" data-item="${it.id}" data-id="${x.id}">${x.functional ? 'Mark non-functional' : 'Mark functional'}</button><button class="sm pri" data-act="resolve" data-item="${it.id}" data-id="${x.id}">Fixed</button>` : ''}</div>`).join('')}
       ${editor && !u.issues.length ? `<div class="row" style="margin:.7rem 0"><button class="pri" data-act="unitissue" data-item="${it.id}" data-n="${n}">🔧 Report a problem</button></div>` : ''}
       ${u.held ? `<div class="card"><div class="small">With <b>${esc(u.held.borrower)}</b>, due back ${fd(u.held.end)}</div>${editor ? `<div class="row" style="margin-top:.4rem"><button class="sm pri" data-act="return" data-id="${u.held.id}">↩ Return</button></div>` : ''}</div>` : ''}
       ${editor && !u.issues.length && !u.held ? cands.map(b => `<div class="card"><div class="small"><b>${esc(b.borrower)}</b> – ${b.qty} × ${esc(it.name)}, ${fd(b.start)} → ${fd(b.end)}${(b.units || []).length ? ` · ${b.units.length} of ${b.qty} scanned` : ''}</div><div class="row" style="margin-top:.4rem"><button class="sm pri" data-act="unitco" data-booking="${b.id}" data-item="${it.id}" data-n="${n}">${b.status === 'booked' ? 'Check out for them' : 'Add to their checkout'}</button></div></div>`).join('') : ''}
@@ -1056,6 +1095,167 @@
       if (sp) { sp.textContent = `${sum} of ${q} assigned`; sp.style.color = sum === q ? 'var(--g)' : 'var(--red)'; }
     });
   });
+  /* ---------- scan lots in a row ---------- */
+  // What a scanned code or typed ID means: { it, n } (n = 0 for things that aren't numbered) or { error }
+  function readCode(text) {
+    const t = String(text).trim(), h = /#(u|i|a)=([A-Za-z0-9._-]+)$/.exec(t);
+    if (h && h[1] !== 'a') { const [id, n] = h[2].split('.'), it = item(id); if (!it) return { error: 'That label is for something that is no longer in Hitch.' };
+      return it.tracked ? (+n >= 1 && +n <= it.total ? { it, n: +n } : { error: `${it.name} is numbered. Scan the label on the exact one.` }) : { it, n: 0 }; }
+    const id = h ? h[2] : t, f = findTag(id), low = id.toLowerCase();
+    if (f.length === 1) return { it: f[0][0], n: f[0][1] }; if (f.length) return { error: `${f.length} things have the ID ${id}.` };
+    const m = /^(.+?)\s*#\s*(\d+)$/.exec(id), by = x => S.items.filter(i => (i.code || '').toLowerCase() === x || i.name.toLowerCase() === x), one = by(low), num = m ? by(m[1].toLowerCase()) : [];
+    if (num.length === 1 && num[0].tracked && +m[2] >= 1 && +m[2] <= num[0].total) return { it: num[0], n: +m[2] };
+    if (one.length === 1) return one[0].tracked ? { error: `${one[0].name} is numbered. Scan the label on the exact one, or type ${one[0].code || one[0].name} #1.` } : { it: one[0], n: 0 };
+    return { error: `Nothing in Hitch matches "${id.slice(0, 40)}".` };
+  }
+  let scan = null, camStop = null; // scan = { mode: 'out' | 'in' | 'count', who, list: [{ it: id, n, b: bookingId, alt: [ids] }], loc }
+  const stopCam = () => { if (camStop) camStop(); camStop = null; };
+  document.addEventListener('close', e => { if (e.target.id === 'dlg') stopCam(); }, true);
+  // Who gear can be handed to: each borrower and set of dates waiting, plus numbered gear already out whose numbers weren't all noted
+  function scanGroups() {
+    const t = todayStr(), g = {};
+    S.bookings.filter(b => (b.status === 'booked' && b.end >= t) || (b.status === 'out' && (item(b.itemId) || {}).tracked && (b.units || []).length < b.qty && !b.returned))
+      .forEach(b => { const k = [b.start, b.end, b.borrower].join('|'); (g[k] = g[k] || { k, start: b.start, end: b.end, who: b.borrower, bs: [] }).bs.push(b); });
+    return Object.values(g).sort((a, b) => a.start.localeCompare(b.start) || a.who.localeCompare(b.who));
+  }
+  const scanned = (id, n) => scan.list.some(x => x.it === id && x.n === n);
+  // Returns { ok, msg } and adds to the list when it fits.
+  function scanAdd(text) {
+    const c = readCode(text); if (c.error) return { msg: c.error };
+    const { it, n } = c, name = n ? L.unitName(it, n) : it.name, t = todayStr();
+    if (scan.mode === 'count') return countScan(it, n, name);
+    if (scanned(it.id, n)) return { ok: true, dup: true, msg: `${name} is already on the list.` };
+    if (scan.mode === 'out') {
+      const grp = scanGroups().find(g => g.k === scan.who); if (!grp) return { msg: 'Choose who is taking it first.' };
+      const mine = grp.bs.filter(b => b.itemId === it.id); if (!mine.length) return { msg: `${name} isn't on the booking for ${grp.who}.` };
+      const b = mine.find(x => n ? (x.units || []).length + scan.list.filter(y => y.b === x.id).length < x.qty : x.status === 'booked');
+      if (!b) return { msg: `${grp.who} already has all ${mine.reduce((a, x) => a + x.qty, 0)} ${it.name}.` };
+      const pr = n && L.unitProblem(S, it, n, b, t); if (pr) return { msg: pr };
+      scan.list.unshift({ it: it.id, n, b: b.id, alt: [] }); return { ok: true, msg: name };
+    }
+    const held = n && L.unitInfo(S, it, n).held, outs = S.bookings.filter(b => b.itemId === it.id && b.status === 'out').sort((a, b) => a.end.localeCompare(b.end));
+    const cand = held ? [held] : n ? outs.filter(b => (b.units || []).length + scan.list.filter(y => y.b === b.id && !(b.units || []).includes(y.n)).length < b.qty) : outs;
+    if (!cand.length) return { msg: `${name} isn't out with anyone.` };
+    scan.list.unshift({ it: it.id, n, b: cand[0].id, alt: cand.length > 1 ? cand.map(b => b.id) : [] });
+    return { ok: true, msg: `${name} – ${cand.length > 1 ? 'check who had it' : cand[0].borrower}` };
+  }
+  function scanBody() {
+    const row = (x, i) => { const it = item(x.it), b = S.bookings.find(y => y.id === x.b); if (!it || !b) return '';
+      return `<div class="row" style="padding:.3rem 0;border-top:1px solid var(--bd)"><span class="sp"><b>${esc(x.n ? L.unitName(it, x.n) : `${b.status === 'out' ? b.qty - (b.returned || 0) : b.qty}× ${it.name}`)}</b>${scan.mode === 'in' && !x.alt.length ? ` <span class="small muted">${esc(b.borrower)}</span>` : ''}</span>
+        ${x.alt.length ? `<select data-scanwho="${i}" aria-label="Who had it" style="width:auto;max-width:11rem">${x.alt.map(id => { const y = S.bookings.find(z => z.id === id); return `<option value="${id}" ${id === x.b ? 'selected' : ''}>${esc(y.borrower)}, due ${fd(y.end)}</option>`; }).join('')}</select>` : ''}<button class="sm" data-act="scandel" data-i="${i}" aria-label="Remove">✕</button></div>`; };
+    let left = '';
+    if (scan.mode === 'out') { const g = scanGroups().find(x => x.k === scan.who);
+      const todo = g ? g.bs.map(b => { const it = item(b.itemId), got = scan.list.filter(x => x.b === b.id).length, need = it.tracked ? b.qty - (b.units || []).length - got : got ? 0 : b.qty; return need > 0 ? `${need}× ${it.name}` : ''; }).filter(Boolean) : [];
+      left = g ? `<div class="small ${todo.length ? 'muted' : ''}" style="margin:.4rem 0">${todo.length ? 'Still to scan: ' + esc(todo.join(', ')) : '✅ Everything on this booking is scanned.'}</div>` : ''; }
+    return `${left}${scan.list.map(row).join('')}`;
+  }
+  const drawScan = () => { if (!$('#scanlist') || !scan) return; $('#scanlist').innerHTML = scan.mode === 'count' ? countBody() : scanBody(); const go = $('#scango'); if (go) { go.disabled = !scan.list.length; go.textContent = scan.list.length ? `Continue (${scan.list.length})` : 'Continue'; } };
+  function onScan(text) {
+    if (!scan) return; const r = scanAdd(text); if (!r) return; const m = $('#scanmsg');
+    window.ScoutScan.beep(!!r.ok); if (m) { m.textContent = (r.ok ? (r.dup ? '' : '✔ ') : '✕ ') + r.msg; m.className = 'scanmsg ' + (r.ok ? 'ok' : 'bad'); } drawScan();
+  }
+  function scanDialog(mode) {
+    if (!scan || scan.mode !== mode) scan = { mode, who: '', list: [], loc: stk.loc };
+    if (mode === 'count') scan.loc = stk.loc;
+    scan.list = scan.list.filter(x => S.bookings.some(b => b.id === x.b && b.status !== 'returned' && b.status !== 'cancelled'));
+    const gs = mode === 'out' ? scanGroups() : [], t = todayStr();
+    if (mode === 'out' && !gs.length) return toast('Nothing is waiting to be collected.');
+    if (mode === 'out' && !gs.some(g => g.k === scan.who)) { scan.who = gs[0].k; scan.list = []; }
+    dialog(`<h2>${mode === 'count' ? 'Scan to count' : 'Scan gear'}</h2>
+      ${mode === 'count' ? `<div class="small muted">${stk.loc ? `You are in <b>${esc(stk.loc)}</b>. Anything that belongs somewhere else is noted.` : 'Each scan is saved straight away.'}</div>` : `<div class="tabs"><button data-act="scanmode" data-m="out" class="${mode === 'out' ? 'on' : ''}">Going out</button><button data-act="scanmode" data-m="in" class="${mode === 'in' ? 'on' : ''}">Coming back</button></div>`}
+      ${mode === 'out' ? `<label>Who is taking it?</label><select id="scanwho">${gs.map(g => `<option value="${esc(g.k)}" ${g.k === scan.who ? 'selected' : ''}>${esc(g.who)}, ${fd(g.start)} → ${fd(g.end)}${g.start > t ? ' (starts later)' : ''}</option>`).join('')}</select>` : ''}
+      <div class="scanbox"><video id="scanvid" playsinline muted></video><div id="scancam" class="small">Starting the camera…</div></div>
+      <div id="scanmsg" class="scanmsg" role="status">${scan.list.length ? '' : 'Point the camera at a label.'}</div>
+      <input id="scantext" placeholder="Or type an ID, or use a barcode scanner, then Enter" autocomplete="off" autocapitalize="off" aria-label="Type an ID">
+      <div id="scanlist" style="max-height:30vh;overflow:auto"></div>
+      <div class="row" style="margin-top:.8rem"><button data-close>${mode === 'count' ? 'Done' : 'Close'}</button><span class="sp"></span>${mode === 'count' ? '' : '<button class="pri" data-act="scango" id="scango">Continue</button>'}</div>`);
+    drawScan(); stopCam();
+    const say = m => { const x = $('#scancam'); if (x) { x.textContent = m; x.hidden = !m; } }, v = $('#scanvid');
+    v.addEventListener('playing', () => say('')); window.ScoutScan.start(v, onScan, m => { say(m); }).then(stop => { if (v.isConnected && $('#dlg').open) camStop = stop; else stop(); });
+  }
+  document.addEventListener('keydown', e => { if (e.key !== 'Enter' || !e.target || e.target.id !== 'scantext') return; e.preventDefault(); const v = e.target.value.trim(); e.target.value = ''; if (v) onScan(v); });
+  document.addEventListener('change', e => {
+    if (!scan) return;
+    if (e.target.id === 'scanwho') { scan.who = e.target.value; scan.list = []; drawScan(); }
+    if (e.target.dataset.scanwho !== undefined) scan.list[+e.target.dataset.scanwho].b = e.target.value;
+  });
+  function scanGo() {
+    const pre = {}; scan.list.forEach(x => { const p = pre[x.b] = pre[x.b] || { units: [] }; if (x.n) p.units.push(x.n); });
+    stopCam(); if (scan.mode === 'out') massCheckoutForm(pre); else massReturnForm(pre);
+  }
+
+  /* ---------- stocktake ---------- */
+  let stk = { loc: '', todo: false, q: '' }, stkQueue = [], stkBusy = false;
+  const stkDates = k => k.start === k.end ? fd(k.start) : `${fd(k.start)} → ${fd(k.end)}`;
+  // Counts are saved as they're made. If the signal drops they wait here and are sent again.
+  async function stkSave(id, entry) {
+    if (entry) stkQueue.push({ id, entry }); if (stkBusy || !stkQueue.length) return; stkBusy = true; let size = 100;
+    try {
+      while (stkQueue.length) {
+        const k = stkQueue[0].id, batch = stkQueue.filter(x => x.id === k).slice(0, size), r = await call('countStock', k, batch.map(x => x.entry));
+        if (r.ok) stkQueue = stkQueue.filter(x => !batch.includes(x));
+        else if (!r.offline && batch.length > 1) size = 1; // one of them was refused: send them one by one so the rest still count
+        else if (!r.offline) { stkQueue = stkQueue.filter(x => !batch.includes(x)); toast(r.error); }
+        else { toast('No connection. Your counts are kept on this phone and will be sent when it is back – keep Hitch open.'); setTimeout(() => stkSave(), 5000); break; }
+      }
+    } finally { stkBusy = false; if (view === 'stocktake') render(); drawScan(); }
+  }
+  function countScan(it, n, name) {
+    const k = L.openStocktake(S, todayStr()); if (!k) return { msg: 'There is no stocktake open.' };
+    if (!n) { const s = L.stocktakeReport(S, k.id, todayStr()).rows.find(r => r.id === it.id);
+      dialog(`<h2>${esc(it.name)}</h2><form><label>How many are here?</label><input type="number" name="q" min="0" value="${s.expected}" required><div class="small muted">${s.expected} should be here${s.out ? ` (${s.out} out)` : ''}.</div><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save count</button></div></form>`,
+        async d => { await stkSave(k.id, { itemId: it.id, qty: d.q, loc: stk.loc }); setTimeout(() => scanDialog('count'), 0); return { ok: true }; });
+      window.ScoutScan.beep(true); return null; }
+    const c = (k.counts || {})[it.id]; if ((c && (c.units || []).includes(n)) || stkQueue.some(x => x.entry.itemId === it.id && x.entry.n === n)) return { ok: true, dup: true, msg: `${name} is already counted.` };
+    stkSave(k.id, { itemId: it.id, n, loc: stk.loc }); scan.recent = [name].concat(scan.recent || []).slice(0, 30);
+    const h = L.unitInfo(S, it, n).held, off = stk.loc && it.location && it.location.toLowerCase() !== stk.loc.toLowerCase();
+    return { ok: true, msg: name + (h ? ` (still marked as out with ${h.borrower})` : off ? ` (belongs in ${it.location})` : '') };
+  }
+  const countBody = () => `<div class="small muted" style="margin:.4rem 0">${stkQueue.length ? `⏳ ${stkQueue.length} waiting to be saved` : (scan.recent || []).length ? '✔ All saved' : ''}</div>${(scan.recent || []).map(x => `<div class="small" style="padding:.2rem 0;border-top:1px solid var(--bd)">${esc(x)}</div>`).join('')}`;
+  const locations = () => [...new Set(S.items.map(i => (i.location || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const summaryTable = m => m.lines.length ? `<div style="overflow-x:auto"><table style="width:100%"><tr class="small muted"><th align="left">Item</th><th align="right">Expected</th><th align="right">Found</th><th align="left">What was different</th></tr>${m.lines.map(l => `<tr><td>${esc(l.name)}${l.location ? ` <span class="muted small">${esc(l.location)}</span>` : ''}</td><td align="right">${l.expected}</td><td align="right">${l.counted}</td><td class="small">${esc(l.note)}${l.fixed ? ` <span class="tag grn">${esc(l.fixed)}</span>` : ''}</td></tr>`).join('')}</table></div>` : '<p>✅ Everything counted was where it should be.</p>';
+  function stocktake() {
+    const t = todayStr(), all = S.stocktakes || [], open = L.openStocktake(S, t), plan = all.filter(k => !k.done && k !== open).sort((a, b) => a.start.localeCompare(b.start)), done = all.filter(k => k.done).slice().reverse();
+    const adm = k => isAdmin() ? `<button class="sm" data-act="stkedit" data-id="${k.id}">✎ Change</button><button class="sm dng" data-act="stkdel" data-id="${k.id}">✕</button>` : '';
+    const over = k => { const xs = L.stocktakeOverlaps(S, k).filter(b => b.end >= t); return xs.length ? `<details class="small" style="margin-top:.4rem"><summary>⚠ ${xs.length} booking${xs.length === 1 ? '' : 's'} made earlier will still have gear away</summary>${xs.map(b => `<div>${b.qty}× ${esc((item(b.itemId) || {}).name)} – ${esc(b.borrower)} <span class="muted">${fd(b.start)} → ${fd(b.end)}</span></div>`).join('')}</details>` : '<div class="small muted">Nothing is booked over it.</div>'; };
+    let h = `<div class="row"><button data-act="nav" data-v="items">‹ Items</button><h2 class="sp">Stocktake</h2>${isAdmin() ? '<button class="pri" data-act="stkedit">+ Plan a stocktake</button>' : ''}</div>`;
+    if (!all.length) h += `<div class="card">Pick a date to count everything. Nobody can make a new booking over that date, so as much gear as possible is on the shelf.${isAdmin() ? '' : ' An admin can plan one.'}</div>`;
+    if (open) {
+      const r = L.stocktakeReport(S, open.id, t), qq = stk.q.toLowerCase(), here = r.rows.filter(x => (!stk.loc || x.location.trim() === stk.loc) && (!stk.todo || x.counted === null) && (!qq || x.name.toLowerCase().includes(qq))), groups = {};
+      here.sort((a, b) => a.name.localeCompare(b.name)).forEach(x => { const l = x.location.trim(); (groups[l] = groups[l] || []).push(x); });
+      const row = x => { const it = item(x.id), c = (open.counts || {})[x.id] || {}, cd = x.counted !== null, bad = cd && (x.missing || x.extra || x.outButHere.length);
+        const st = !cd ? '' : bad ? `<span class="tag red">${[x.missing ? x.missing + ' missing' : '', x.extra ? x.extra + ' extra' : '', x.outButHere.length ? x.outButHere.map(n => '#' + n).join(', ') + ' marked as out' : ''].filter(Boolean).join(' · ')}</span>` : '<span class="tag grn">✔ all here</span>';
+        const ctl = !can() ? '' : it.tracked ? `<div class="chips">${Array.from({ length: it.total }, (_, i) => i + 1).map(n => { const on = (c.units || []).includes(n), h2 = L.unitInfo(S, it, n).held, tag = String(((it.units || {})[n] || {}).reg || ''); return `<button class="sm ${on ? 'pri' : ''}" aria-pressed="${on}" data-act="stkunit" data-id="${it.id}" data-n="${n}" data-on="${on ? 1 : ''}" ${h2 ? `title="Out with ${esc(h2.borrower)}"` : ''}>${on ? '✔ ' : ''}#${n}${tag ? ' ' + esc(tag) : ''}${h2 ? ' (out)' : ''}</button>`; }).join('')}<button class="sm" data-act="stknone" data-id="${it.id}">None here</button></div>`
+          : `<div class="row"><input type="number" min="0" data-stkqty="${it.id}" value="${cd ? c.qty : ''}" placeholder="?" aria-label="How many ${esc(it.name)}" style="width:80px"><button class="sm" data-act="stkall" data-id="${it.id}" data-q="${x.expected}">✔ All ${x.expected}</button></div>`;
+        return `<div class="card" style="padding:.5rem .7rem;margin:.3rem 0"><div class="row"><div class="sp"><b>${esc(x.name)}</b> ${st}<div class="small muted">${x.expected} should be here${x.out ? ` · ${x.out} out` : ''}${cd && c.by ? ` · counted by ${esc(c.by)}` : ''}${x.misplaced.length ? ` · found in ${esc([...new Set(x.misplaced.map(m => m.loc))].join(', '))}` : ''}</div></div>${it.tracked ? '' : ctl}</div>${it.tracked ? ctl : ''}</div>`; };
+      h += `<div class="card"><div class="row"><div class="sp"><b>Counting now</b> <span class="small muted">${stkDates(open)}</span>${open.note ? `<div class="small">${esc(open.note)}</div>` : ''}</div>${adm(open)}</div>${over(open)}
+        <div class="bar" style="margin:.6rem 0 .2rem"><i class="b-in" style="width:${r.rows.length ? r.counted / r.rows.length * 100 : 0}%"></i></div><div class="row"><span class="sp small">${r.counted} of ${r.rows.length} counted${r.problems.length ? ` · <b>${r.problems.length} to look at</b>` : ''}</span>${isAdmin() ? `<button data-act="stkfinish" data-id="${open.id}" ${r.counted ? '' : 'disabled'}>Finish…</button>` : ''}</div></div>
+        <div class="row" style="margin:.6rem 0">${can() ? '<button class="pri" data-act="scan" data-m="count">📷 Scan</button>' : ''}<select id="stkloc" aria-label="Location" style="width:auto;max-width:12rem"><option value="">All locations</option>${locations().map(l => `<option ${stk.loc === l ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><input id="stkq" type="search" class="sp" placeholder="Find an item…" value="${esc(stk.q)}"><label style="display:flex;gap:.3rem;align-items:center;margin:0;color:inherit;white-space:nowrap"><input type="checkbox" id="stktodo" ${stk.todo ? 'checked' : ''}> Not counted yet</label></div>
+        ${Object.keys(groups).sort((a, b) => !a - !b || a.localeCompare(b)).map(l => `<h3>${l ? '📍 ' + esc(l) : 'No location'}</h3>${groups[l].map(row).join('')}`).join('') || '<div class="card muted">Nothing to show.</div>'}`;
+    }
+    if (plan.length) h += `<h3>Planned</h3>${plan.map(k => `<div class="card"><div class="row"><div class="sp"><b>📋 ${stkDates(k)}</b>${k.note ? `<div class="small">${esc(k.note)}</div>` : ''}<div class="small muted">No new bookings then. Counting opens on ${fd(k.start)}.</div></div>${adm(k)}</div>${over(k)}</div>`).join('')}`;
+    if (done.length) h += `<h3>Finished</h3>${done.map(k => `<details class="card"><summary><b>${new Date(k.done + 'T00:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })}</b> · ${k.summary.counted} of ${k.summary.items} counted · ${k.summary.lines.length ? k.summary.lines.length + ' different' : 'all correct'}</summary>${summaryTable(k.summary)}${k.summary.left.length ? `<p class="small muted">Not counted: ${esc(k.summary.left.join(', '))}</p>` : ''}<div class="row"><button class="sm" data-act="stkcsv" data-id="${k.id}">⬇ Download CSV</button></div></details>`).join('')}`;
+    return h;
+  }
+  function stkForm(id) {
+    const k = id && (S.stocktakes || []).find(x => x.id === id), t = todayStr();
+    dialog(`<h2>${k ? 'Change the stocktake' : 'Plan a stocktake'}</h2><p class="small muted" style="margin-top:0">Nobody can make a new booking that overlaps these dates. Bookings already made stay as they are.</p><form>
+      <div class="two"><div><label>From</label><input type="date" name="start" min="${k && k.start < t ? k.start : t}" value="${k ? k.start : ''}" required></div><div><label>To</label><input type="date" name="end" value="${k ? k.end : ''}"></div></div>
+      <label>Note (optional)</label><input name="note" maxlength="200" value="${esc(k ? k.note : '')}" placeholder="e.g. Meet at the shed at 10"><div id="stk-over" class="small" style="margin-top:.5rem"></div>
+      <div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save</button></div></form>`,
+      async d => { const r = await call('saveStocktake', { id, start: d.start, end: d.end || d.start, note: d.note }); if (r.ok) toast('Stocktake planned – those dates are blocked'); return r; });
+    const f = $('#dlg form'), upd = () => { const a = f.start.value, b = f.end.value || a, xs = a && b >= a ? L.stocktakeOverlaps(S, { start: a, end: b }) : []; $('#stk-over').innerHTML = !a ? '' : xs.length ? `⚠ ${xs.length} booking${xs.length === 1 ? ' is' : 's are'} already made over those dates (${esc([...new Set(xs.map(x => x.borrower))].join(', '))}). Pick another date, or ask them to move.` : '<span class="tag grn">✔ Nothing is booked then</span>'; };
+    f.addEventListener('input', upd); upd();
+  }
+  function stkFinish(id) {
+    const r = L.stocktakeReport(S, id, todayStr()), can1 = x => item(x.id).tracked ? x.missing && x.missing === x.missingUnits.length : (x.missing || x.extra) && x.counted + x.out >= 1;
+    dialog(`<h2>Finish the stocktake</h2>${r.left.length ? `<div class="alert warn"><div class="sp"><div class="t">${r.left.length} item${r.left.length === 1 ? ' hasn\'t' : 's haven\'t'} been counted</div><div class="d">${esc(r.left.slice(0, 12).map(x => x.name).join(', '))}${r.left.length > 12 ? '…' : ''}. They won't be changed.</div></div></div>` : ''}<form>
+      ${r.problems.length ? `<p class="small muted">Tick what Hitch should correct. Loose gear gets the number you counted; numbered gear that wasn't found goes out of service as missing. Leave it unticked if you still expect to find it.</p>` : '<p>✅ Everything counted was where it should be.</p>'}
+      <div style="max-height:45vh;overflow:auto">${r.problems.map(x => { const it = item(x.id), note = [x.missing ? `${x.missing} missing${x.missingUnits.length ? ` (${x.missing < x.missingUnits.length ? 'from ' : ''}${x.missingUnits.map(n => '#' + n).join(', ')})` : ''}` : '', x.extra ? `${x.extra} more than expected` : '', x.outButHere.length ? `${x.outButHere.map(n => '#' + n).join(', ')} here but marked as out – return ${x.outButHere.length === 1 ? 'it' : 'them'} from Bookings` : '', x.misplaced.length ? 'found in ' + [...new Set(x.misplaced.map(m => m.loc))].join(', ') : ''].filter(Boolean).join(' · ');
+        return `<label class="card" style="display:flex;gap:.6rem;align-items:center;color:inherit;margin:.3rem 0">${can1(x) ? `<input type="checkbox" name="f_${x.id}">` : ''}<span class="sp"><b>${esc(x.name)}</b><span class="small muted" style="display:block">${esc(note)}</span>${can1(x) ? `<span class="small" style="display:block">→ ${it.tracked ? 'mark as missing' : `change quantity from ${it.total} to ${x.counted + x.out}`}</span>` : ''}</span></label>`; }).join('')}</div>
+      <div class="small muted" style="margin-top:.5rem">Finishing opens those dates for booking again.</div><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Keep counting</button><button class="pri">Finish</button></div></form>`,
+      async d => { if (stkQueue.length) return { ok: false, error: 'Some counts are still being saved. Try again in a moment.' }; const res = await call('finishStocktake', id, Object.keys(d).filter(k => k.startsWith('f_')).map(k => k.slice(2))); if (res.ok) toast('Stocktake finished'); return res; });
+  }
   function openFromHash() {
     const a = /^#a=([A-Za-z0-9._-]{1,40})$/.exec(location.hash);
     if (a && me && S) { history.replaceState(null, '', location.pathname + location.search); const f = findTag(a[1]); if (f.length) unitDialog(f[0][0].id, f[0][1]); else toast('No item has the asset ID ' + a[1] + '.'); return; }
@@ -1108,7 +1308,7 @@
     return `<h3>Maintenance</h3>${(i.issues || []).filter(x => !x.resolved).map(x => `<div class="alert warn"><div class="sp"><div class="t">${x.unit ? esc(L.unitName(i, x.unit)) : x.qty + '×'} needs repair ${x.functional ? '<span class="tag amb">functional</span>' : '<span class="tag red">non-functional</span>'}</div><div class="d">${esc(x.note)} · ${fd(x.date)}${x.by ? ' · returned by ' + esc(x.by) : ''}</div></div><button class="sm" data-act="togfn" data-item="${i.id}" data-id="${x.id}">${x.functional ? 'Mark non-functional' : 'Mark functional'}</button><button class="sm pri" data-act="resolve" data-item="${i.id}" data-id="${x.id}">Fixed</button></div>`).join('')}
       ${(i.tasks || []).map(k => { const due = L.taskDue(k), od = due < t; return `<div class="card row"><div class="sp">🔧 ${esc(k.name)} <span class="small muted">every ${k.everyDays} days</span><div class="small ${od ? '' : 'muted'}">${od ? '<span class="tag red">overdue</span> ' : ''}due ${fd(due)} · last done ${k.lastDone ? fd(k.lastDone) : 'never'}</div></div><button class="sm pri" data-act="taskdone" data-item="${i.id}" data-id="${k.id}">Done</button><button class="sm dng" data-act="taskdel" data-item="${i.id}" data-id="${k.id}">✕</button></div>`; }).join('')}
       <div class="row"><button class="sm" data-act="addtask" data-id="${i.id}">+ Regular maintenance task</button><button class="sm" data-act="issue" data-id="${i.id}">+ Report a problem</button></div>
-      ${(i.history || []).length ? `<h3>Maintenance history</h3><div class="small">${i.history.slice(0, 8).map(h => `<div><span class="muted">${fd(h.date)}</span> ${esc(h.text)}</div>`).join('')}</div>` : ''}`;
+      ${repairsBlock(i)}${(i.history || []).some(h => !h.issueId) ? `<h3>Maintenance history</h3><div class="small">${i.history.filter(h => !h.issueId).slice(0, 8).map(h => `<div><span class="muted">${fd(h.date)}</span> ${esc(h.text)}</div>`).join('')}</div>` : ''}`;
   }
 
   /* maintenance */
@@ -1131,6 +1331,26 @@
       <div class="small muted">Common: 7 weekly · 30 monthly · 90 quarterly · 365 yearly</div>
       <div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Add</button></div></form>`,
       d => call('addTask', d.itemId, d.name, d.every));
+  }
+  function fixForm(itemId, id) {
+    const it = item(itemId), is = it && it.issues.find(x => x.id === id); if (!is) return;
+    dialog(`<h2>Mark as fixed</h2><p class="muted" style="margin-top:0">${esc(is.unit ? L.unitName(it, is.unit) : it.name)}: ${esc(is.note || 'problem')}</p><form><label>What was done? (optional)</label><input name="n">
+      <label>What did it cost? (optional)</label><input name="cost" inputmode="decimal" placeholder="e.g. 45.50" style="max-width:160px"><div class="small muted">Parts and labour in dollars. You can add or change it later under Repairs on the item.</div>
+      <div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Fixed</button></div></form>`,
+      async d => { const r = await call('resolveIssue', itemId, id, d.n, d.cost); if (r.ok) toast(is.functional ? 'Marked as fixed' : 'Back in service'); return r; });
+  }
+  function costForm(itemId, id) {
+    const it = item(itemId), is = it && it.issues.find(x => x.id === id); if (!is) return;
+    dialog(`<h2>Repair cost</h2><p class="muted" style="margin-top:0">${esc(is.unit ? L.unitName(it, is.unit) : it.name)}: ${esc(is.fix || is.note || 'repair')}</p><form><label>Cost</label><input name="cost" inputmode="decimal" value="${typeof is.cost === 'number' ? is.cost.toFixed(2) : ''}" placeholder="e.g. 45.50" style="max-width:160px"><div class="small muted">Leave it blank to remove the cost.</div>
+      <div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save</button></div></form>`,
+      async d => { const r = await call('setRepairCost', itemId, id, d.cost); if (r.ok) toast('Saved'); return r; });
+  }
+  // One line per repair, with its cost
+  const repairLine = (itemId, id, label, date, text, cost) => `<div class="row" style="padding:.25rem 0;border-top:1px solid var(--bd)"><span class="sp"><span class="muted">${fd(date)}</span> ${esc(label)}${text ? ' – ' + esc(text) : ''}</span><b>${cost === null ? '' : money(cost)}</b>${can() ? `<button class="sm" data-act="repcost" data-item="${itemId}" data-id="${id}">${cost === null ? '+ Cost' : '✎'}</button>` : ''}</div>`;
+  function repairsBlock(i) {
+    const xs = (i.issues || []).filter(x => x.resolved).sort((a, b) => (b.resolvedOn || '').localeCompare(a.resolvedOn || '')); if (!xs.length) return '';
+    const all = L.repairCost(i), worth = L.itemWorth(i);
+    return `<h3>Repairs${all ? ` <span class="small muted">${money(all)} spent so far${worth ? `, ${i.total > 1 ? 'all ' + i.total + ' are' : 'it is'} worth ${money(worth)}` : ''}</span>` : ''}</h3><div class="small">${xs.slice(0, 8).map(x => repairLine(i.id, x.id, x.unit ? '#' + x.unit : x.qty + '×', x.resolvedOn || x.date, [x.note, x.fix].filter(Boolean).join(' → '), typeof x.cost === 'number' ? x.cost : null)).join('')}</div>`;
   }
   function textPrompt(title, label, cb) {
     dialog(`<h2>${title}</h2><form><label>${label}</label><input name="n"><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">OK</button></div></form>`, d => cb(d.n));
@@ -1155,6 +1375,9 @@
     <div class="grid"><div class="stat"><b>${r.bookings}</b><span>bookings</span></div><div class="stat"><b>${used}/${r.rows.length}</b><span>items used</span></div><div class="stat"><b>${r.bookings ? Math.round(r.late / r.bookings * 100) : 0}%</b><span>came back late</span></div><div class="stat"><b>${r.idle.length}</b><span>never booked</span></div></div>
     ${top.length ? `<h3>Most used</h3><div class="card small">${top.map(x => `<div class="row"><span class="sp">${esc(x.name)}</span><span class="muted">${x.bookings} booking${x.bookings === 1 ? '' : 's'}</span></div>`).join('')}</div>` : ''}
     ${r.idle.length ? `<h3>Not used in this period <span class="muted small">(${r.idle.length})</span></h3><div class="card small">${r.idle.map(esc).join(', ')}<div class="muted" style="margin-top:.3rem">Worth checking whether you still need these.</div></div>` : ''}
+    ${(() => { const c = L.repairReport(S, todayStr(), repDays); if (!c.items.length && !c.repairs.length) return '';
+      return `<h3>Repairs <span class="muted small">${money(c.spent)} in this period</span></h3>${c.items.length ? `<div style="overflow-x:auto"><table style="width:100%"><tr class="small muted"><th align="left">Item</th><th align="right">This period</th><th align="right">Ever</th><th align="right">Worth</th></tr>${c.items.map(x => `<tr><td><a href="#" data-act="item" data-id="${x.id}">${esc(x.name)}</a>${x.over ? ' <span class="tag red">cost more than it\'s worth</span>' : x.overUnits.length ? ` <span class="tag red">${x.overUnits.map(n => '#' + n).join(', ')} cost more than ${x.overUnits.length === 1 ? "it's" : "they're"} worth</span>` : ''}</td><td align="right">${money(x.spent)}</td><td align="right">${money(x.all)}</td><td align="right">${x.worth ? money(x.worth) : '–'}</td></tr>`).join('')}</table></div>` : ''}
+      ${c.repairs.length ? `<details class="card small"><summary>${c.repairs.length} repair${c.repairs.length === 1 ? '' : 's'}${c.repairs.some(x => x.cost === null) ? ` (${c.repairs.filter(x => x.cost === null).length} with no cost entered)` : ''}</summary>${c.repairs.slice(0, 100).map(x => repairLine(x.itemId, x.id, x.label, x.date, [x.note, x.fix].filter(Boolean).join(' → '), x.cost)).join('')}</details>` : ''}`; })()}
     <h3>All items</h3><div style="overflow-x:auto"><table style="width:100%"><tr class="small muted"><th align="left">Item</th><th align="right">Bookings</th><th align="left">Use of the stock</th><th align="right">Late</th><th align="right">Problems</th><th align="left">Last used</th></tr>
     ${r.rows.map(x => `<tr><td>${esc(x.name)}${x.category ? ` <span class="muted small">${esc(x.category)}</span>` : ''}</td><td align="right">${x.bookings}</td><td>${pct(x.util)}</td><td align="right">${x.late || '–'}</td><td align="right">${x.issues || '–'}</td><td class="small">${x.lastUsed ? fd(x.lastUsed) : '–'}</td></tr>`).join('')}</table></div>
     <div class="small muted" style="margin-top:.5rem">“Use of the stock” is the share of all the days in this period that an item's units were out or booked. Only collected (out or returned) bookings count.</div>`;
@@ -1444,6 +1667,14 @@
     },
     setlevels: e => levelsForm(e.id),
     movestate: e => moveForm(e.id),
+    scan: e => scanDialog(e.m || 'out'), scanmode: e => scanDialog(e.m), scango: () => scanGo(),
+    scandel: e => { scan.list.splice(+e.i, 1); drawScan(); },
+    stkedit: e => stkForm(e.id), stkfinish: e => stkFinish(e.id),
+    stkdel: async e => { if (!await ask('Delete this stocktake and anything counted so far? Bookings open again for those dates.', 'Delete it')) return; const r = await call('deleteStocktake', e.id); toast(r.ok ? 'Stocktake deleted' : r.error); },
+    stkunit: e => stkSave(L.openStocktake(S, todayStr()).id, { itemId: e.id, n: +e.n, off: !!e.on }),
+    stknone: e => stkSave(L.openStocktake(S, todayStr()).id, { itemId: e.id, none: true }),
+    stkall: e => stkSave(L.openStocktake(S, todayStr()).id, { itemId: e.id, qty: +e.q }),
+    stkcsv: e => { const k = S.stocktakes.find(x => x.id === e.id), c = v => '"' + String(v).replace(/"/g, '""') + '"'; dl('stocktake-' + k.done + '.csv', ['Item,Location,Expected,Found,Difference,Corrected'].concat(k.summary.lines.map(l => [c(l.name), c(l.location), l.expected, l.counted, c(l.note), c(l.fixed)].join(',')), k.summary.left.map(n => [c(n), '', '', '', '"not counted"', ''].join(','))).join('\n'), 'text/csv'); },
     unit: e => unitDialog(e.item, e.n),
     unitissue: e => { const it = item(e.item); unitIssueForm(e.item, +e.n); },
     unitco: async e => {
@@ -1471,7 +1702,13 @@
     },
     retry: () => { bootError = null; render(); boot(); },
     editbooking: e => { const b = S.bookings.find(x => x.id === e.id); if (b) bookingForm(Object.assign({}, b), b); },
-    cancel: async e => { if (!await ask('Cancel this booking?', 'Yes, cancel it')) return; const r = await call('cancelBooking', e.id); if (r.ok) { closeDlg(); toast('Booking cancelled', () => call('undoCancel', r.ids)); } else toast(r.error); },
+    series: e => { if (openSeries.has(e.id)) openSeries.delete(e.id); else openSeries.add(e.id); render(); },
+    cancel: async e => {
+      const cb = S.bookings.find(x => x.id === e.id), later = cb && cb.series ? new Set(S.bookings.filter(x => x.series === cb.series && x.status === 'booked' && x.start > cb.start).map(x => x.start)).size : 0;
+      if (later) return dialog(`<h2>Cancel a repeating booking</h2><p class="muted">${esc((item(cb.itemId) || {}).name)} · ${esc(cb.borrower)} · ${fd(cb.start)}</p><form>
+        <label style="color:inherit;font-size:1rem"><input type="radio" name="w" value="one" checked> Just this date</label><label style="color:inherit;font-size:1rem"><input type="radio" name="w" value="all"> This date and the ${later} after it</label>
+        <div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Keep it</button><button class="pri dng2">Cancel booking</button></div></form>`,
+        async d => { const r = await call(d.w === 'all' ? 'cancelSeries' : 'cancelBooking', e.id); if (r.ok) setTimeout(() => toast(d.w === 'all' ? 'Repeat bookings cancelled' : 'Booking cancelled', () => call('undoCancel', r.ids)), 0); return r; }); if (!await ask('Cancel this booking?', 'Yes, cancel it')) return; const r = await call('cancelBooking', e.id); if (r.ok) { closeDlg(); toast('Booking cancelled', () => call('undoCancel', r.ids)); } else toast(r.error); },
     return: e => returnForm(e.id),
     sheet: () => sheetForm(),
     unitdetails: e => unitDetailsForm(e.item, parseInt(e.n, 10)),
@@ -1499,7 +1736,8 @@
       toast(short.length ? `Filled in, but not enough free of: ${short.join(', ')}` : `Filled in ${k.name}`);
     },
     repcsv: () => { const r = L.usageReport(S, todayStr(), repDays), q = v => '"' + String(v).replace(/"/g, '""') + '"';
-      const csv = ['Item,Category,Owned,Bookings,Unit-days used,Use %,Late returns,Problems,Last used'].concat(r.rows.map(x => [q(x.name), q(x.category), x.total, x.bookings, x.unitDays, x.util, x.late, x.issues, x.lastUsed].join(','))).join('\n');
+      const rc = {}; L.repairReport(S, todayStr(), repDays).items.forEach(x => { rc[x.id] = x; });
+      const csv = ['Item,Category,Owned,Bookings,Unit-days used,Use %,Late returns,Problems,Last used,Repair cost,Repair cost ever'].concat(r.rows.map(x => [q(x.name), q(x.category), x.total, x.bookings, x.unitDays, x.util, x.late, x.issues, x.lastUsed, (rc[x.id] || {}).spent || 0, (rc[x.id] || {}).all || 0].join(','))).join('\n');
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'usage-' + todayStr() + '.csv'; a.click(); },
     feeddlg: () => feedDialog(),
     event: e => eventDialog(e.k),
@@ -1518,8 +1756,9 @@
     addtask: e => taskForm(e.id), issue: e => issueForm(e.id),
     taskdone: e => textPrompt('Mark task done', 'Notes (optional)', async n => { const r = await call('completeTask', e.item, e.id, n); if (r.ok) toast('Logged – next due date reset'); return r; }),
     taskdel: async e => { if (!await ask('Remove this regular task?')) return; const r = await call('deleteTask', e.item, e.id); if (r.ok) itemDetail(e.item); else toast(r.error); },
-    togfn: async e => { const is = (item(e.item).issues || []).find(x => x.id === e.id); const r = await call('setIssueFunctional', e.item, e.id, !is.functional); if (r.ok) { toast(is.functional ? 'Marked non-functional – out of service' : 'Marked functional – still usable'); } else toast(r.error || 'Failed'); },
-    resolve: e => textPrompt('Mark as fixed', 'What was done? (optional)', async n => { const r = await call('resolveIssue', e.item, e.id, n); if (r.ok) toast('Back in service'); return r; }),
+    togfn: async e => { const is = (item(e.item).issues || []).find(x => x.id === e.id); const r = await call('setIssueFunctional', e.item, e.id, !is.functional); if (r.ok) { if ($('#dlg').open) { if (e.n) unitDialog(e.item, e.n); else itemDetail(e.item); } toast(is.functional ? 'Marked non-functional – out of service' : 'Marked functional – still usable'); } else toast(r.error || 'Failed'); },
+    resolve: e => fixForm(e.item, e.id),
+    repcost: e => costForm(e.item, e.id),
     notify: async () => {
       if (prefs.notify) prefs.notify = false;
       else if (!('Notification' in window)) return toast('This browser does not support notifications');
@@ -1583,6 +1822,7 @@
     if (e.target.id === 'repdays') { repDays = parseInt(e.target.value, 10); render(); }
     if (e.target.id === 'bq' && bkTab === 'archive') { bq = e.target.value; clearTimeout(arcT); arcT = setTimeout(loadArchive, 300); return; }
     if (e.target.id === 'bq') { bq = e.target.value; const p = e.target.selectionStart; render(); const n = $('#bq'); n.focus(); n.setSelectionRange(p, p); }
+    if (e.target.id === 'stkq') { stk.q = e.target.value; const p = e.target.selectionStart; render(); const n = $('#stkq'); n.focus(); n.setSelectionRange(p, p); }
     if (e.target.id === 'q') { q = e.target.value; const p = e.target.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(p, p); }
     if (e.target.id === 'soon') { prefs.soonDays = Math.max(1, parseInt(e.target.value, 10) || 7); savePrefs(); }
   });
@@ -1597,6 +1837,9 @@
   });
   document.addEventListener('change', async e => {
     if (e.target.dataset.role) { const r = await api('/api/admin', { action: 'setRole', id: e.target.dataset.role, role: e.target.value }); if (!r.ok) toast(r.error); loadAdmin(); }
+    if (e.target.id === 'stkloc') { stk.loc = e.target.value; render(); }
+    if (e.target.id === 'stktodo') { stk.todo = e.target.checked; render(); }
+    if (e.target.dataset.stkqty) { const k = L.openStocktake(S, todayStr()), v = e.target.value.trim(); if (k) stkSave(k.id, v === '' ? { itemId: e.target.dataset.stkqty, clear: true } : { itemId: e.target.dataset.stkqty, qty: v }); }
     if (e.target.id === 'catf') { catf = e.target.value; render(); }
     if (e.target.id === 'isort') { isort = e.target.value; render(); }
     if (e.target.id === 'iper') { iper = e.target.checked; render(); }

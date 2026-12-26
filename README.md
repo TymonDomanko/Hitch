@@ -8,10 +8,12 @@
 - **Deploy your own:** the Deploy to Cloudflare button copies the project into your own GitHub and Cloudflare accounts, creates your own database and publishes your own site. No terminal needed, and your data stays in your account.
 
 ## What it does
-- **Bookings and a calendar** for patrols, events or individuals, with over-booking blocked, mass booking, and standard kits for common trips (e.g. a patrol camp kit).
+- **Bookings and a calendar** for patrols, events or individuals, with repeat bookings, over-booking blocked, mass booking, and standard kits for common trips (e.g. a patrol camp kit).
 - **Check-out and return**, one item or a whole camp at a time, with return checklists, damage reporting and partial returns.
 - **Alerts and reminders:** overdue returns, low stock, bookings that aren't ready, expiring registration and insurance, plus an optional daily email summary and reminders to the person responsible.
-- **Maintenance** lists and recurring tasks, with units taken out of service until they're fixed.
+- **Maintenance** lists and recurring tasks, with units taken out of service until they're fixed, and what repairs have cost.
+- **Scanning:** keep the phone camera open and scan gear out and back in, by QR label or existing barcode.
+- **Stocktake:** pick a date nobody can book over, count by phone, and see what's missing.
 - **Numbered items with QR labels** (every tent, trailer or boat has its own page), plus trailers and boats with registration dates and a named driver or skipper.
 - **Gas bottles and other consumables** tracked by state (Full / Partial / Empty), with warnings when too few are ready for an upcoming booking.
 - **Printable packing lists and category sheets**, item values and purchase dates, and CSV and JSON backups.
@@ -37,7 +39,7 @@ A group's copy updates itself every night from the released version, and keeps i
 
 ## For developers
 - `public/` is the site (plain JavaScript, no build step), `src/worker.js` is the API, and `public/logic.js` holds the shared logic. The inventory is stored as one JSON document in Cloudflare D1.
-- Run locally: `npm install`, then `npm run dev` (http://localhost:8787). Tests: `npm test`, `node test/api.e2e.js` (needs a fresh `npm run dev`), and `node test/demo.e2e.js` (needs `npm run dev:demo`, port 8788).
+- Run locally: `npm install`, then `npm run dev` (http://localhost:8787). Tests: `npm test`, `node test/api.e2e.js` (needs a fresh `npm run dev`), and `node test/demo.e2e.js` (needs `npm run dev:demo`, port 8788). `node test/ui.e2e.js` clicks through the main screens in a browser, on a fresh demo; it needs Playwright and ffmpeg and isn't part of CI.
 - The **demo** is a second deployment of the same code in demo mode (`wrangler.toml` → `[env.demo]`, `npm run deploy:demo`): sample data reset nightly and risky actions locked.
 - **Branches:** `main` is the released version, which the live site, the demo and every copy follow. Work happens on `develop`; release by opening a pull request from `develop` into `main`. Pushes to `main` deploy, and the `wiki/` folder is published to the wiki.
 - Released under the [MIT licence](LICENSE).

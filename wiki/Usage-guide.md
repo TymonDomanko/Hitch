@@ -17,7 +17,16 @@
 - Anyone can see bookings; only the **booker or an admin** can edit or cancel one. The booker is shown as "👤 Responsible" and gets overdue reminders. Press **hand over** to give it to another leader.
 - Changes close off once a booking is collected (editing a booking after the close date is locked).
 
+### Repeat bookings
+On a new booking (or mass booking) set **Repeat** to every week, 2 weeks or 4 weeks, and the date the last one may start (up to a year ahead). Every date is checked and booked at once.
+- If some dates aren't free you're told which, and nothing is booked. Tick **Skip dates that aren't free** to book the rest. Stocktake dates count as not free.
+- With **Check out now**, only the first one is handed over.
+- The Bookings list shows only the next date of a repeat; **show** lists them all.
+- **Edit** changes one date only. **Cancel** asks whether to cancel just that date, or that one and all the later ones.
+- Repeats are for patrols and people. An event has its own dates.
+
 ## Check-out and return
+- **📷 Scan** (Bookings tab): keep the camera open and scan label after label, see [Scanning](#scanning-lots-of-gear).
 - **Check out now** on a booking form books and hands over in one step.
 - **Mass check-out** lists everything waiting to be collected, grouped by patrol, with tick-all. **Mass return** lists everything out: per line, how many come back, how many are damaged and why, and the state of each unit if the item has states. Each item's checklist is one click away.
 - Both are all-or-nothing and name the item that stopped them.
@@ -32,12 +41,37 @@ Month view of bookings and maintenance. Filter by **category** and by **item**; 
 ## QR codes
 **🏷 QR labels** (on an item or the Items tab) prints labels. Scanning on a phone (signed in) opens that unit: report a problem, check out for a waiting booking, return, or book it. Broken or already-out units are refused.
 
+## Scanning lots of gear
+**Bookings → 📷 Scan** keeps the camera open so you can scan one label after another. It reads Hitch QR labels and ordinary barcodes that hold an asset ID (e.g. Asset Tiger tags). You can also type an ID, or use a USB or Bluetooth barcode scanner.
+- **Going out:** choose who is taking the gear, then scan. It lists what's still to scan, and refuses gear that isn't on their booking, is broken, or is already out.
+- **Coming back:** just scan. Hitch works out who had it. If it can't be sure, it asks.
+- **Continue** opens the usual check-out or return screen with everything filled in, so conditions, checklists and damage are still asked. Nothing is saved until you confirm there.
+- Items that aren't numbered have one label for all of them: scan it once and set the quantity on the next screen.
+- If you scan fewer tents than were booked, the whole booking still goes out. Scan the others later to record which they were.
+
+The first time, the phone asks to allow the camera. If it was refused, allow it in the browser's settings for the site.
+
+## Stocktake
+**Items → 📋 Stocktake.** An admin picks a date (or a few days). From then on **nobody can make a new booking that overlaps it**, stretch one over it, or move an event's return date over it, so as much gear as possible is on the shelf. Bookings made earlier stay, and are listed so you can ask people to move them. It shows on the calendar and the dashboard.
+
+Counting opens on the day. Admins and leaders can count at the same time, each on their own phone:
+- For ordinary gear type how many are there, or press **✔ All 8** if it's right. For numbered gear tap each number you see. **None here** records that none were found.
+- **📷 Scan** counts by camera. Pick the location you're standing in first, and anything that belongs somewhere else is noted.
+- Gear that's out on a booking isn't counted as missing. If you find something that's still marked as out, it's flagged so you can return it.
+- If the signal drops, counts wait on the phone and are sent when it's back. Keep Hitch open until then.
+
+**Finish** (admins) lists what was different. Tick what Hitch should correct: ordinary gear gets the quantity you counted, and numbered gear that wasn't found goes out of service as "Missing at stocktake". Anything not counted is left alone. Finishing opens the dates for booking again. The last ten results are kept and can be downloaded as CSV.
+
 ## Maintenance
 Items returned damaged, or reported with **Report a problem**, go onto the maintenance list. Each problem is either:
 - **Non-functional** (the default): out of service and not bookable until marked fixed.
 - **Functional**: needs maintenance but is still safe to use. It stays in stock and bookable, and shows on the maintenance list with an amber tag.
 
-You can flip an open problem between the two with **Mark functional / Mark non-functional** (maintenance list, item page or unit page). Add **recurring tasks** (e.g. check pegs every 90 days); due dates appear on the calendar and in alerts.
+You can flip an open problem between the two with **Mark functional / Mark non-functional** (maintenance list, item page or unit page).
+
+**Fixed** asks what was done and what it cost (both optional). The item page lists its repairs and what they have cost so far; **+ Cost** or **✎** adds or corrects a cost later, for example when the invoice arrives.
+
+Add **recurring tasks** (e.g. check pegs every 90 days); due dates appear on the calendar and in alerts.
 
 ## Alerts
 Dashboard alerts cover: booked soon, due back, overdue, booked soon but previous borrower hasn't returned it, never collected, low stock (counting only *ready* units for items with states), not enough ready units for an upcoming booking (default 14/7 days, admin-settable), expiring registration or insurance, and maintenance due. Browser notifications are optional. The same things go into the email summary if email is [set up](Email-setup).
@@ -56,7 +90,7 @@ Dashboard alerts cover: booked soon, due back, overdue, booked soon but previous
 On a phone the menu sits along the bottom of the screen, and the calendar shows coloured bars (tap a day for details).
 
 ## Reports (admins)
-**Reports** shows how much each item was used over the last 30 days to 12 months: bookings, how much of the stock was out, how often it came back late, problems, and a list of things that were never booked. **Download CSV** opens it in a spreadsheet.
+**Reports** shows how much each item was used over the last 30 days to 12 months: bookings, how much of the stock was out, how often it came back late, problems, and a list of things that were never booked. **Repairs** shows what each item has cost to repair, and flags anything that has cost more than it's worth (this needs a value on the item). **Download CSV** opens it in a spreadsheet.
 
 ## Undo
 After cancelling a booking or deleting an item a short **Undo** button appears at the bottom of the screen. A cancelled booking can't be restored if someone else has since booked the same gear. A restored item gets its booking history back, but not its kit lines or "also book" links.

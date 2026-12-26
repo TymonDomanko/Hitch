@@ -191,6 +191,17 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
     assert(!(await viewer('/api/feeds', { action: 'delete', token: r.token })).feeds); assert((await get(r.token))[0] === 200); // someone else can't delete it
     await admin('/api/feeds', { action: 'delete', token: r.token }); assert((await get(r.token))[0] === 404); ok('iCal feed: private link, category filter, delete'); }
   assert(!(await viewer('/api/op', { op: 'setExpiryWarn', args: [60, 30], today })).ok && (await admin('/api/op', { op: 'setExpiryWarn', args: [60, 30], today })).ok); ok('expiry window: admin only');
+  { // stocktake, repeats and repair costs: who may do what, over the real API
+    const L = require('../public/logic.js'), v = (who, op, ...args) => who('/api/op', { op, args, today }), far = L.addDays(today, 300);
+    assert(!(await v(viewer, 'saveStocktake', { start: far })).ok && !(await v(viewer, 'countStock', 'x', [])).ok && !(await v(viewer, 'setRepairCost', 'x', 'y', 1)).ok);
+    const k = await v(admin, 'saveStocktake', { start: far }); assert(k.ok, k.error);
+    const it = k.state.items.find(i => !i.kind && !i.needsDriver && !(i.needs || []).length), bk = { itemId: it.id, qty: 1, start: far, end: far, borrower: 'Repeat test' };
+    assert(/stocktake/.test((await v(admin, 'createBooking', bk)).error)); ok('a stocktake blocks new bookings; viewers cannot plan or count');
+    const start = L.addDays(far, -21), r = await v(admin, 'createBooking', Object.assign({}, bk, { start, end: start, repeat: { every: 7, until: L.addDays(far, 7), skip: true } }));
+    assert(r.ok, r.error); assert.deepStrictEqual([r.dates, r.skipped], [4, [far]]); assert(!r.state.log[0].msg.includes('undefined'));
+    const c = await v(admin, 'cancelSeries', r.bookings[0].id); assert.strictEqual(c.count, 4); ok('repeat booking skips the stocktake, and cancels as a series');
+    assert((await v(admin, 'deleteStocktake', k.id)).ok);
+  }
   { // backups + hardening
     let r = await admin('/api/admin', { action: 'backupNow' }); assert(r.ok);
     r = await admin('/api/admin', { action: 'backupList' }); assert(r.ok && r.backups.length >= 1 && r.backups[0].kind === 'manual');
