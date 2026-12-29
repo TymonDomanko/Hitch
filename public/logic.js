@@ -1409,7 +1409,17 @@
     return s;
   }
 
-  const api = { mayEditItem, mayMaintain, forViewer, cameraScan, setCameraScan, stocktakeBlock, stocktakeOverlaps, saveStocktake, deleteStocktake, openStocktake, countStock, stocktakeReport, finishStocktake, repeatDates, cancelSeries, unitProblem, setRepairCost, repairCost, repairReport, importItems, renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, maxBookable, checklistLines, toISO, parse, addDays, diffDays, newState, oos, available, stock,
+  const VERSION = 67; // the same number as in sw.js (a test checks): change both with every release
+  // Is this copy behind the released version? `own` and `latest` are the numbers from public/sw.js. The nightly job keeps
+  // the result; `since` is the day this version was first found to be behind, and starts again once the copy is updated.
+  function trackUpdate(prev, own, latest, today) {
+    if (!own || !latest) return prev || null; // couldn't tell tonight: keep what we knew
+    return { own, latest, since: latest <= own ? '' : prev && prev.own === own && prev.since ? prev.since : today };
+  }
+  // Admins are told after two days, so a copy that updates itself overnight never shows the notice.
+  const updateDue = (u, today) => !!(u && u.since) && diffDays(u.since, today) >= 2;
+
+  const api = { VERSION, trackUpdate, updateDue, mayEditItem, mayMaintain, forViewer, cameraScan, setCameraScan, stocktakeBlock, stocktakeOverlaps, saveStocktake, deleteStocktake, openStocktake, countStock, stocktakeReport, finishStocktake, repeatDates, cancelSeries, unitProblem, setRepairCost, repairCost, repairReport, importItems, renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, maxBookable, checklistLines, toISO, parse, addDays, diffDays, newState, oos, available, stock,
     overdueReminder, taskDue, maintenanceList, alerts, saveItem, deleteItem, createBooking, createBookings, cancelBooking, editBooking, checkOut, checkOutMany, returnMany,
     returnBooking, reportIssue, resolveIssue, setIssueFunctional, addTask, deleteTask, completeTask,
     savePatrol, deletePatrol, saveEvent, deleteEvent, saveEventPatrol, deleteEventPatrol, moveEventReturn, membersFor };

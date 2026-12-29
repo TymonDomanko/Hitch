@@ -72,6 +72,12 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
 
   for (const v of ['dashboard', 'bookings', 'items', 'teams', 'settings']) await nav(v);
   await p.setViewportSize({ width: 390, height: 800 }); await p.evaluate(() => { document.querySelector('#nav [data-v=items]').click(); }); await p.click('#view [data-v=stocktake]'); assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'page is wider than a phone'); await p.evaluate(() => { document.querySelector('#nav [data-v=bookings]').click(); }); await p.click('#view [data-act=scan]'); await p.waitForTimeout(600); await shot('phone-scan'); ok('fits a phone');
+  { // the "newer version" notice, with the server's answer changed to say a release was missed
+    await p.setViewportSize({ width: 1200, height: 900 }); let latest = 999;
+    await p.route('**/api/admin', async r => { const x = await r.fetch(), j = await x.json(); if (j.users) j.update = { latest }; await r.fulfill({ response: x, json: j }); });
+    const home = async () => { await p.goto(URL_); await p.waitForSelector('#nav [data-v=items]'); await p.waitForTimeout(700); };
+    await home(); await p.waitForSelector('#updnote'); await shot('update-notice'); await p.click('[data-act=updhide]'); assert.strictEqual(await p.locator('#updnote').count(), 0);
+    await home(); assert.strictEqual(await p.locator('#updnote').count(), 0); latest = 1000; await home(); await p.waitForSelector('#updnote'); ok('the update notice hides until the next release'); }
   assert.deepStrictEqual(errs.filter(e => !/ERR_INTERNET_DISCONNECTED/.test(e)), []); ok('no errors in the console');
   await b.close(); fs.rmSync(dir, { recursive: true }); console.log(n + ' browser checks passed');
 })().catch(e => { console.error(e); process.exit(1); });

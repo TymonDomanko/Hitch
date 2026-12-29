@@ -41,7 +41,7 @@ The other tests need a running server with a **fresh** database. Delete `.wrangl
 
 | Test | Start this first |
 |---|---|
-| `node test/api.e2e.js` | `npm run dev -- --test-scheduled` |
+| `node test/api.e2e.js` | `npm run dev -- --test-scheduled --var UPDATE_URL:http://localhost:8799/sw.js` |
 | `node test/concurrency.e2e.js` | `npm run dev` |
 | `node test/demo.e2e.js` | `npm run dev:demo -- --port 8788` |
 | `node test/ui.e2e.js` (a browser; needs Playwright and ffmpeg, not part of CI) | `npm run dev:demo -- --port 8788` |
@@ -52,4 +52,4 @@ The other tests need a running server with a **fresh** database. Delete `.wrangl
 - All inventory is one JSON document (limit about 1.8 MB, years of use for a typical group; returned or cancelled bookings older than 2 years, and activity beyond the newest 500 entries, move to an archive you can search on the Bookings page).
 - Hitch needs a connection. The one exception is stocktake counts, which wait on the phone and are sent when the signal is back.
 - Passwords are PBKDF2-hashed, sessions are 30-day HttpOnly cookies, and repeated wrong passwords lock an account for 15 minutes.
-- It installs on phones as an app (PWA). The service worker version in `public/sw.js` is bumped with each change so phones pick up updates.
+- It installs on phones as an app (PWA). The service worker version in `public/sw.js` (and the matching `VERSION` in `public/logic.js`) is bumped with each change so phones pick up updates. Other groups' copies also compare it with the released one to tell whether they have missed an update, so never release a change without bumping it.
