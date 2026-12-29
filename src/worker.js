@@ -315,6 +315,17 @@ async function runExpiry(env) {
   return r;
 }
 
+// Asks GitHub for the released version number (nothing about the group is sent) and notes whether this copy is behind it.
+const RELEASED = 'https://raw.githubusercontent.com/TymonDomanko/Hitch/main/public/sw.js';
+const swVersion = s => parseInt((/VERSION = 'v(\d+)'/.exec(s) || [])[1], 10) || 0;
+const utcDay = t => new Date(t).toISOString().slice(0, 10);
+async function getUpdate(env) { const r = await env.DB.prepare("SELECT value FROM meta WHERE key='update'").first(); return r ? JSON.parse(r.value) : null; }
+async function runUpdateCheck(env, now) {
+  const r = await fetch(env.UPDATE_URL || RELEASED, { signal: AbortSignal.timeout(10000) }).catch(() => null), latest = r && r.ok ? swVersion(await r.text()) : 0;
+  const u = L.trackUpdate(await getUpdate(env), L.VERSION, latest, utcDay(now));
+  if (u) await env.DB.prepare("INSERT OR REPLACE INTO meta (key,value) VALUES ('update',?)").bind(JSON.stringify(u)).run();
+}
+
 async function admin(env, user, body) {
   if (user.role !== 'admin') return fail('Admins only.', 403);
   if (isDemo(env) && !['list', 'digestGet'].includes(body.action)) return fail(DEMO_BLOCKED, 403);
@@ -323,7 +334,9 @@ async function admin(env, user, body) {
     case 'list': {
       const users = (await env.DB.prepare('SELECT id,name,role,email FROM users ORDER BY name').all()).results;
       const invites = (await env.DB.prepare('SELECT id,role,expires,created_by,multi,max_uses,uses FROM invites WHERE expires>? ORDER BY id').bind(Math.floor(Date.now() / 1000)).all()).results;
-      return json({ ok: true, users, invites });
+      // the stored result can be older than the running code, so compare with the version that is live now
+      const u = isDemo(env) ? null : await getUpdate(env);
+      return json({ ok: true, users, invites, update: L.updateDue(u, utcDay(Date.now())) && L.VERSION < u.latest ? { latest: u.latest } : null });
     }
     case 'backupList': return json({ ok: true, backups: (await env.DB.prepare('SELECT id,taken,kind,bytes,length(data) size FROM backups ORDER BY id DESC').all()).results });
     case 'backupNow': await takeBackup(env, 'manual', localToday((await getDigest(env)).tz)); return json({ ok: true });
@@ -555,5 +568,6 @@ export default {
   },
   async scheduled(event, env, ctx) {
     if (isDemo(env)) { ctx.waitUntil(seedDemo(env).catch(e => console.error('demo reset', e))); return; } // the demo never sends mail
+    ctx.waitUntil(runUpdateCheck(env, event.scheduledTime || Date.now()).catch(e => console.error('update check', e)));
     ctx.waitUntil(runBackup(env).catch(e => console.error('backup', e)).then(() => runDigest(env, false)).catch(e => console.error('digest', e)).then(() => runOverdue(env)).catch(e => console.error('overdue', e)).then(() => runStart(env)).catch(e => console.error('start', e)).then(() => runExpiry(env)).catch(e => console.error('expiry', e))); },
 };
