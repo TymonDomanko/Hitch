@@ -1,7 +1,9 @@
 # Updates
 
 ## For groups running their own copy
-Your copy checks the original project **once a day** (around 3am UTC) and pulls in the latest **released** version, which is its `main` branch. Changes still being worked on are not released, so you only ever receive finished, tested versions. When an update is applied your site redeploys by itself and any database changes are applied automatically.
+**Automatic updates need one file that the Deploy to Cloudflare button doesn't copy.** If your copy doesn't have `.github/workflows/auto-update.yml`, it isn't updating: follow [Turn on automatic updates](Getting-started#3-turn-on-automatic-updates) once. You only need that one file, not the others in the same folder.
+
+With it in place, your copy checks the original project **once a day** (around 3am UTC) and pulls in the latest **released** version, which is its `main` branch. Changes still being worked on are not released, so you only ever receive finished, tested versions. When an update is applied your site redeploys by itself and any database changes are applied automatically.
 
 What it will and won't touch:
 - Your `wrangler.toml` (your database, cron schedule) and your workflow files are **never overwritten**.
@@ -9,6 +11,15 @@ What it will and won't touch:
 - If you changed the code yourself and an update clashes with it, nothing is changed and an **issue** is opened in your repo ("Update from the original project needs attention"). The issue explains how to fix it: press **Sync fork** if your repo has that button (copies made with the Deploy button usually don't), otherwise merge the original `main` by hand with `git remote add upstream https://github.com/TymonDomanko/hitch.git`, `git fetch upstream main`, `git merge upstream/main`, then push. Your site keeps running its current version meanwhile.
 
 **Run it now:** repo → Actions → "Update from upstream" → Run workflow.
+
+**"A newer version of Hitch is available":** admins see this on the Home page when a copy has been behind the released version for two days. Work through these:
+1. **Download a backup** first (Settings → Automatic backups). Updates don't touch your data, but it's a good habit.
+2. **Is the file there?** Look for `.github/workflows/auto-update.yml` in your repo. If it's missing, [add it](Getting-started#3-turn-on-automatic-updates).
+3. **Is it switched off?** GitHub pauses scheduled jobs in public repos after 60 days without activity. Go to Actions → "Update from upstream" and press **Enable workflow** if it's offered. Also check that `AUTO_UPDATE` isn't set to `false`.
+4. **Run it:** press **Run workflow**. If it fails, open the run to see why.
+5. **Updated on GitHub but not on your site?** Check the latest build in Cloudflare (your worker → Deployments).
+
+To check, your copy asks GitHub for the latest version number once a night. Nothing about your group is sent. **Hide** puts the notice away until the next release. Copies set up before this notice was added won't show it until they've been updated once.
 
 **Turn it off:** repo → Settings → Secrets and variables → Actions → Variables → New variable `AUTO_UPDATE` with value `false`. Turn it back on by deleting the variable or setting it to `true`.
 

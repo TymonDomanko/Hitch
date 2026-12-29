@@ -35,7 +35,7 @@ Everything else is on the **[wiki](https://github.com/TymonDomanko/hitch/wiki)**
 - [Trailers and boats](https://github.com/TymonDomanko/hitch/wiki/Trailers-and-boats), [Importing items](https://github.com/TymonDomanko/hitch/wiki/Importing-items), [Calendar feed](https://github.com/TymonDomanko/hitch/wiki/Calendar-feed), [Updates](https://github.com/TymonDomanko/hitch/wiki/Updates) and [Troubleshooting](https://github.com/TymonDomanko/hitch/wiki/Troubleshooting).
 
 ## Staying up to date
-A group's copy updates itself every night from the released version, and keeps its own settings and data. See the [Updates](https://github.com/TymonDomanko/hitch/wiki/Updates) page for how it works and how to turn it off.
+Once automatic updates are [turned on](https://github.com/TymonDomanko/hitch/wiki/Getting-started#3-turn-on-automatic-updates) (one file to add after deploying), a group's copy updates itself every night from the released version, and keeps its own settings and data. See the [Updates](https://github.com/TymonDomanko/hitch/wiki/Updates) page for how it works and how to turn it off.
 
 ## For developers
 - `public/` is the site (plain JavaScript, no build step), `src/worker.js` is the API, and `public/logic.js` holds the shared logic. The inventory is stored as one JSON document in Cloudflare D1.

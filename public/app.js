@@ -218,10 +218,18 @@
     return `<div class="alert ${a.level}"><div class="sp"><div class="t">${esc(a.title)}</div><div class="d">${esc(a.detail)}</div></div>${btn}</div>`;
   }
 
+  // Tells admins their copy has missed a release (the nightly job checks). Hiding it lasts until the next release.
+  const askAdmin = () => { if (!askAdmin.asked) { askAdmin.asked = true; loadAdmin(); } };
+  function updateNotice() {
+    if (!admData) { askAdmin(); return ''; }
+    const u = admData.update; if (!u || localStorage.getItem('upd-hide') === String(u.latest)) return '';
+    return `<div class="card" id="updnote" style="background:#fff7e6;border-color:#f0c36d"><div class="row"><b class="sp">A newer version of Hitch is available</b><button class="sm" data-act="updhide">Hide</button></div>
+      <div class="small" style="margin-top:.35rem">This copy hasn't updated itself. Your data is safe, but you're missing fixes and new features. Whoever set Hitch up can sort it out in a few minutes: <a href="https://github.com/TymonDomanko/Hitch/wiki/Updates" target="_blank" rel="noopener">how to update</a>.</div></div>`;
+  }
   // Admin checklist for a new group. Ticks itself off and hides once everything is done or it's dismissed.
   function gettingStarted() {
     if (!isAdmin() || localStorage.getItem('gs-hide')) return '';
-    if (!admData || !digData) { if (!gettingStarted.asked) { gettingStarted.asked = true; loadAdmin(); } return ''; }
+    if (!admData || !digData) { askAdmin(); return ''; }
     const steps = [
       [true, 'Create your group', ''],
       [S.items.length > 0, 'Add your gear', '<a href="#" data-act="nav" data-v="items">Items → + Add item</a> (or load example data in Settings to try it out)'],
@@ -266,7 +274,7 @@
       const out = S.bookings.filter(b => b.status === 'out').reduce((a, b) => a + b.qty - b.returned, 0);
       const units = S.items.reduce((a, i) => a + i.total, 0);
       return `${head}<div class="small muted" style="margin:.2rem 0 .6rem">${S.items.length} item types · ${units} units · ${out} out right now</div>
-      ${gettingStarted()}
+      ${updateNotice()}${gettingStarted()}
       ${S.items.length ? '' : `<div class="card">Welcome! Add your first item on the <a href="#" data-act="nav" data-v="items">Items</a> tab, or load example data in <a href="#" data-act="nav" data-v="settings">Settings</a>.</div>`}
       ${alertGroups(al, 5)}
       ${S.items.length && !al.length ? '<div class="card">✅ All clear – nothing overdue, nothing needing repair, nothing booked in the next ' + prefs.soonDays + ' days.</div>' : ''}
@@ -1778,6 +1786,7 @@
     tournext: () => { if (tour.i >= steps().length - 1) return A.tourend(); tour.i++; tourShow(); },
     tourback: () => { tour.i = Math.max(0, tour.i - 1); tourShow(); },
     tourend: () => { tour = null; localStorage.setItem('tour-done', '1'); tourShow(); view = 'dashboard'; render(); },
+    updhide: () => { localStorage.setItem('upd-hide', String(admData.update.latest)); render(); },
     gshide: () => { localStorage.setItem('gs-hide', '1'); render(); },
     chgroup: () => dialog(`<h2>Group name</h2><form><label>Name shown in the app, emails and printouts</label><input name="group" value="${esc(groupName)}" maxlength="60" required><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save</button></div></form>`, async d => { const r = await api('/api/admin', { action: 'setGroup', group: d.group }); if (r.ok) { groupName = r.group; toast('Saved'); render(); } return r; }),
     logout: async () => { await api('/api/logout', {}); me = null; S = null; feedData = null; admData = null; digData = null; tour = null; tourShow(); view = 'dashboard'; authMode = ''; boot(); },

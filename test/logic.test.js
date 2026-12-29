@@ -884,4 +884,13 @@ t('who may do what: items, maintenance, and what viewers are sent', () => {
   L.savePatrol(s, { name: 'Owls', members: 'Sam\nJo' }, T); const v = L.forViewer(s), txt = JSON.stringify(v);
   assert(!/Sam|900|"cost"|Fixers/.test(txt) && !v.log.length && v.items[0].name === 'Trailer A'); assert.strictEqual(it.value, 900); assert.strictEqual(s.patrols[0].members.length, 2); // the real data is untouched
 });
+t('a copy that misses a release is noticed after two days', () => {
+  assert(require('fs').readFileSync(__dirname + '/../public/sw.js', 'utf8').includes(`VERSION = 'v${L.VERSION}'`), 'sw.js and logic.js must have the same VERSION');
+  let u = L.trackUpdate(null, 66, 66, '2026-01-01'); assert(!L.updateDue(u, '2026-02-01'));
+  u = L.trackUpdate(u, 66, 67, '2026-01-02'); assert(!L.updateDue(u, '2026-01-03')); assert(L.updateDue(u, '2026-01-04'));
+  u = L.trackUpdate(u, 66, 68, '2026-01-04'); assert.strictEqual(u.since, '2026-01-02'); // another release doesn't restart the wait
+  assert.deepStrictEqual(L.trackUpdate(u, 66, 0, '2026-01-05'), u); // GitHub unreachable
+  u = L.trackUpdate(u, 67, 68, '2026-01-05'); assert(!L.updateDue(u, '2026-01-06')); // it did update, just not to the newest yet
+  u = L.trackUpdate(u, 68, 68, '2026-01-06'); assert.strictEqual(u.since, ''); assert(!L.updateDue(null, '2026-01-06'));
+});
 console.log(n + ' tests passed');

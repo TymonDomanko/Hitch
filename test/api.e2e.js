@@ -230,6 +230,15 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
       assert.strictEqual(bl.filter(b => b.kind === 'auto').length, 1); assert.strictEqual(bl.filter(b => b.kind === 'monthly').length, 1);
       assert.strictEqual(bl.find(b => b.kind === 'monthly').taken.slice(0, 7), bl.find(b => b.kind === 'auto').taken.slice(0, 7)); ok('nightly job keeps one nightly and one monthly backup');
     }
+    // released-version check, against a pretend GitHub on port 8799 (needs --var UPDATE_URL:http://localhost:8799/sw.js)
+    if (process.env.NO_SCHEDULED !== '1') {
+      let v = 999; const gh = require('http').createServer((q, s) => s.end(`const VERSION = 'v${v}';`)); await new Promise(res => gh.listen(8799, res));
+      const check = async daysAgo => { assert((await fetch(`${BASE}/cdn-cgi/handler/scheduled?cron=0+20+*+*+*&time=${Date.now() - daysAgo * 864e5}`)).ok); await new Promise(res => setTimeout(res, 1500)); return (await admin('/api/admin', { action: 'list' })).update; };
+      const own = require('../public/logic.js').VERSION;
+      v = own; assert.strictEqual(await check(5), null); v = 999; assert.strictEqual(await check(0), null);
+      v = own; await check(5); v = 999; assert.deepStrictEqual(await check(3), { latest: 999 }); ok('admins are told when the copy has been behind for two days');
+      gh.close(); assert.deepStrictEqual(await check(0), { latest: 999 }); ok('an unreachable GitHub changes nothing');
+    }
     const n0 = g.state.items.length;
     r = await admin('/api/op', { op: 'saveItem', args: [{ name: 'Temp thing', code: 'TT', total: 1 }], today }); assert(r.ok && r.state.items.length === n0 + 1);
     r = await admin('/api/admin', { action: 'backupRestore', id }); assert(r.ok);
