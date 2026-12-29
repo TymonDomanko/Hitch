@@ -144,3 +144,10 @@ details.more{margin:.8rem 0;border:1px solid var(--bd);border-radius:8px;padding
 .card.tap{cursor:pointer}.card.tap:hover{background:#f7faf8}
 :focus-visible{outline:2px solid #f90;outline-offset:2px}
 input[type=radio],input[type=checkbox]{width:auto!important;min-height:0!important;flex:none}
+
+.scanbox{position:relative;background:#111;border-radius:10px;overflow:hidden;margin:.6rem 0 .4rem;min-height:120px}
+.scanbox video{display:block;width:100%;max-height:34vh;object-fit:cover}
+#scancam{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:1rem;color:#fff}#scancam[hidden]{display:none}
+.scanmsg{min-height:1.6rem;padding:.3rem .6rem;border-radius:6px;font-weight:600;margin-bottom:.4rem}.scanmsg.ok{background:#e3f4e8;color:#14532d}.scanmsg.bad{background:#fdeaea;color:#8c1d18}
+.chips{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.4rem}
+.ev.stk{background:#5b3a8c;color:#fff}

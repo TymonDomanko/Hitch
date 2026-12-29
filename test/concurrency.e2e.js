@@ -1,5 +1,4 @@
 // Fires requests in parallel at a running `wrangler dev` (default http://localhost:8787, FRESH local DB) to check that races are handled.
-const assert = require('assert');
 const BASE = process.env.BASE || 'http://localhost:8787';
 const today = new Date().toISOString().slice(0, 10), day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 const client = () => {
@@ -24,7 +23,7 @@ const check = (name, cond, detail) => { if (!cond) { results[name] = detail; con
   const joins = await Promise.all(Array.from({ length: 6 }, (_, i) => client()('/api/join', { code: inv.code, name: 'Joiner' + i + 'x', email: `j${i}@example.com`, password: 'password123' })));
   check('a single-use invite works once', joins.filter(r => r.ok).length === 1, joins.filter(r => r.ok).length + ' accounts created');
   // 3. login lock-out holds up against parallel guesses
-  const bad = await Promise.all(Array.from({ length: 30 }, () => client()('/api/login', { name: 'Joiner0x', password: 'wrong-password' })));
+  await Promise.all(Array.from({ length: 30 }, () => client()('/api/login', { name: 'Joiner0x', password: 'wrong-password' })));
   const after = await client()('/api/login', { name: 'Joiner0x', password: 'wrong-password' });
   check('parallel wrong passwords still lock the account', after.status === 429, 'status ' + after.status + ' after 30 parallel guesses');
   // 4. stock: many people book the last unit at once
@@ -32,7 +31,7 @@ const check = (name, cond, detail) => { if (!cond) { results[name] = detail; con
   const bk = await Promise.all(Array.from({ length: 12 }, (_, i) => admin('/api/op', { op: 'createBooking', args: [{ itemId: it.id, qty: 1, start: day(3), end: day(4), borrower: 'P' + i }], today })));
   check('the last unit can only be booked once', bk.filter(r => r.ok).length === 1, bk.filter(r => r.ok).length + ' bookings');
   // 5. same name added at once
-  const sv = await Promise.all(Array.from({ length: 8 }, () => admin('/api/op', { op: 'saveItem', args: [{ name: 'Twin item', total: 1 }], today })));
+  await Promise.all(Array.from({ length: 8 }, () => admin('/api/op', { op: 'saveItem', args: [{ name: 'Twin item', total: 1 }], today })));
   const st = await admin('/api/state'); check('item names stay unique', st.state.items.filter(i => i.name === 'Twin item').length === 1, st.state.items.filter(i => i.name === 'Twin item').length + ' copies');
   // 6. no edit is lost when many people save different things at once
   const many = await Promise.all(Array.from({ length: 15 }, (_, i) => admin('/api/op', { op: 'saveItem', args: [{ name: 'Item ' + i, total: 2 }], today })));

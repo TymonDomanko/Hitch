@@ -1,12 +1,12 @@
 # Setup
 
 ## How this group's copy is set up
-- The code lives in the private GitHub repo `TymonDomanko/hitch` (default branch `main`).
+- The code lives in the public GitHub repo `TymonDomanko/hitch` (default branch `main`).
 - It is hosted on Cloudflare: a Worker (`src/worker.js`) serves the API and the static site in `public/`, and a D1 database (binding `DB`) holds all data.
 - GitHub Actions ("Test & deploy", `.github/workflows/deploy.yml`) runs the tests on every push and pull request. On every push to `main` it then runs `npm run deploy`, which publishes the Worker (`wrangler deploy`, creating the D1 database on the first run) and then applies any new database migrations (`wrangler d1 migrations apply DB --remote`).
 - The deploy step needs two GitHub repository secrets, `CLOUDFLARE_API_TOKEN` (template "Edit Cloudflare Workers", plus **D1: Edit**) and `CLOUDFLARE_ACCOUNT_ID`. If the token is missing the deploy step is skipped rather than failing.
-- Changes are made on a branch, opened as a pull request, and merged to `main`; the merge is what releases it. After a merge, check the **deploy** job succeeded in the Actions tab.
-- A daily cron (`0 20 * * *` = 6am AEST / 7am AEDT, set in `wrangler.toml`) sends the email summary and overdue reminders.
+- Changes are made on a branch and merged into `develop`, which publishes the [preview site](Updates#previewing-upcoming-changes). Merging `develop` into `main` is what releases them. After a release, check the **deploy** job succeeded in the Actions tab.
+- A daily cron (`0 20 * * *` = 6am AEST / 7am AEDT, set in `wrangler.toml`) takes the nightly backup, then sends the email summary and reminders.
 
 ## Deploying from scratch (about 10 minutes)
 You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and Node.js 20+.
@@ -35,14 +35,21 @@ See [Custom domain](Custom-domain) for the step-by-step guide.
 ```bash
 npm install
 npm run dev            # http://localhost:8787 with a local database
-npm test               # logic tests
-node test/api.e2e.js   # API tests, against a freshly reset `npm run dev`
+npm test               # logic and importer tests
 ```
-To reset the local database delete `.wrangler/` and re-run the migrations.
+The other tests need a running server with a **fresh** database. Delete `.wrangler/` before each one:
+
+| Test | Start this first |
+|---|---|
+| `node test/api.e2e.js` | `npm run dev -- --test-scheduled` |
+| `node test/concurrency.e2e.js` | `npm run dev` |
+| `node test/demo.e2e.js` | `npm run dev:demo -- --port 8788` |
+| `node test/ui.e2e.js` (a browser; needs Playwright and ffmpeg, not part of CI) | `npm run dev:demo -- --port 8788` |
 
 ## Backups and limits
-- **Settings → Export** gives a JSON backup (and items CSV). Take one now and then. Restore from the same screen.
+- A backup is taken **every night**: the last 30 are kept, plus one a month for a year. Download or restore them under **Settings → Automatic backups**.
+- They live in the same database as everything else, so also keep a copy elsewhere now and then: **Settings → Data → Export backup (JSON)**. Admins can import that file on the same screen.
 - All inventory is one JSON document (limit about 1.8 MB, years of use for a typical group; returned or cancelled bookings older than 2 years, and activity beyond the newest 500 entries, move to an archive you can search on the Bookings page).
-- Reading and writing both need a connection; there is no offline mode.
+- Hitch needs a connection. The one exception is stocktake counts, which wait on the phone and are sent when the signal is back.
 - Passwords are PBKDF2-hashed, sessions are 30-day HttpOnly cookies, and repeated wrong passwords lock an account for 15 minutes.
 - It installs on phones as an app (PWA). The service worker version in `public/sw.js` is bumped with each change so phones pick up updates.

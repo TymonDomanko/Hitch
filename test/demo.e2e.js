@@ -33,6 +33,6 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
   assert((await admin('/api/demo/reset', {})).ok); st = (await admin('/api/state')).state; assert(!st.items.some(i => i.name.startsWith('Demo canoe'))); ok('admin can reset the demo to the sample data');
   // size cap: a big payload is refused
   const big = (await admin('/api/op', { op: 'saveItem', args: [{ name: 'Huge', total: 1, notes: 'x'.repeat(450000) }], today })); assert.strictEqual(big.ok, false); ok('demo size cap');
-  { const r = await viewer('/api/archive', { kind: 'booking', q: '' }); assert(r.ok && r.rows.length >= 4); const l = await viewer('/api/archive', { kind: 'log', q: '' }); assert(l.ok && l.rows.length >= 3); ok('demo has archived bookings and activity'); }
+  { const r = await leader('/api/archive', { kind: 'booking', q: '' }); assert(r.ok && r.rows.length >= 4); const l = await leader('/api/archive', { kind: 'log', q: '' }); assert(l.ok && l.rows.length >= 3); ok('demo has archived bookings and activity'); }
   console.log(n + ' demo checks passed');
 })().catch(e => { console.error(e); process.exit(1); });

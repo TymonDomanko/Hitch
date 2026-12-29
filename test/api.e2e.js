@@ -31,6 +31,8 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
   assert(!(await anon('/api/join', { code: r.code, name: 'Eve', email: 'eve@example.com', password: 'evil password' })).ok); ok('invite is single use');
   assert.strictEqual((await leader('/api/op', { op: 'setReadyWarn', args: [10, 5], today })).status, 403);
   r = await admin('/api/op', { op: 'setReadyWarn', args: [10, 5], today }); assert(r.ok && r.state.settings.readyWarn.early === 10); ok('ready-stock warning days: admin only');
+  assert.strictEqual((await leader('/api/op', { op: 'setCameraScan', args: ['off'], today })).status, 403); assert(!(await admin('/api/op', { op: 'setCameraScan', args: ['nobody'], today })).ok);
+  r = await admin('/api/op', { op: 'setCameraScan', args: ['admin'], today }); assert(r.ok && r.state.settings.cameraScan === 'admin'); ok('camera scanning setting: admin only');
   assert(!(await anon('/api/join', { code: 'x', name: 'NoMail', password: 'long enough pass' })).ok); ok('sign-up needs an email');
   r = await admin('/api/admin', { action: 'invite', role: 'viewer' });
   r2 = await anon('/api/join', { code: r.code, name: 'Dup', email: 'ALICE@example.com', password: 'long enough pass' }); assert(!r2.ok && /already has an account/.test(r2.error)); ok('email must be unique');
@@ -64,7 +66,7 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
   const [a, b] = await Promise.all([admin('/api/op', { op: 'createBooking', args: [bk], today }), leader('/api/op', { op: 'createBooking', args: [Object.assign({}, bk, { borrower: 'Scouts' })], today })]);
   assert.strictEqual([a, b].filter(x => x.ok).length, 1); ok('simultaneous double-booking: exactly one wins');
   r = await viewer('/api/state'); assert.strictEqual(r.state.bookings.length, 1);
-  assert(r.state.log[0].who); ok('actions record who did them');
+  assert((await admin('/api/state')).state.log[0].who); ok('actions record who did them');
   const v = r.version; assert((await viewer('/api/state?since=' + v)).unchanged); ok('polling reports unchanged');
   // patrols & events via the API
   r = await leader('/api/op', { op: 'saveEvent', args: [{ name: 'Camp', start: today, end: today }], today }); assert(r.ok && r.id);
@@ -103,7 +105,7 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
   // bundles via the API
   r = await leader('/api/op', { op: 'saveItem', args: [{ name: 'Sleeping bag', total: 4, bundle: 'Sleeping kit' }], today }); assert(r.ok);
   r = await leader('/api/op', { op: 'saveItem', args: [{ name: 'Sleeping bag liner', total: 2, bundle: 'Sleeping kit' }], today });
-  const bagId = r.state.items.find(i => i.name === 'Sleeping bag').id, linId = r.state.items.find(i => i.name === 'Sleeping bag liner').id;
+  const bagId = r.state.items.find(i => i.name === 'Sleeping bag').id;
   r = await leader('/api/op', { op: 'createBooking', args: [{ itemId: bagId, qty: 3, start: '2027-04-01', end: '2027-04-02', borrower: 'Cubs' }], today }); assert(!r.ok && /liner/.test(r.error)); ok('bundle: short companion refuses the whole booking');
   r = await leader('/api/op', { op: 'createBooking', args: [{ itemId: bagId, qty: 2, start: '2027-04-01', end: '2027-04-02', borrower: 'Cubs' }], today }); assert(r.ok && r.bookings.length === 2); ok('bundle: booking a bag books the liner');
   r = await leader('/api/op', { op: 'cancelBooking', args: [r.booking.id], today }); assert(r.ok && r.count === 2); ok('bundle: cancelling cancels both');
@@ -139,6 +141,9 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
   r = await admin('/api/op', { op: 'importItems', args: [[{ name: 'Imported dome', total: 2, units: [{ tag: 'A-1', serial: 'S', note: '' }, { tag: 'A-2' }] }]], today }); assert(r.ok && r.tracked === 2 && r.state.items.some(i => i.tracked && i.units[1].reg === 'A-1'));
   r = await admin('/api/op', { op: 'importItems', args: [[{ name: 'Other', total: 1, units: [{ tag: 'a-1' }] }]], today }); assert(!r.ok && /already used/.test(r.error)); ok('imported assets keep unique asset IDs');
   r = await admin('/api/op', { op: 'replaceState', args: [{ items: [], bookings: [] }], today }); assert(r.ok && r.state.items.length === 0); ok('admin import/reset');
+  r = await admin('/api/op', { op: 'replaceState', args: [{ items: [], bookings: [], kits: [{ id: 'k1', name: 'Camp kit', lines: [] }], teams: [{ id: 't1', name: 'Cubs', members: [] }], settings: { readyWarn: { early: 21, late: 3 } } }], today });
+  assert.deepStrictEqual([r.state.kits.length, r.state.teams.length, r.state.settings.readyWarn.early], [1, 1, 21]); ok('importing a backup brings back kits, teams and settings');
+  await admin('/api/op', { op: 'replaceState', args: [{ items: [], bookings: [], teams: [], settings: {} }], today }); // leave nothing behind for the tests below
   // email digest settings (admin only; sending itself needs a Resend key, so only validation and the "not set up" path run here)
   r = await admin('/api/admin', { action: 'digestGet' }); assert(r.ok && r.cfg.enabled === false && r.emailReady === false); ok('digest: defaults');
   assert(!(await admin('/api/admin', { action: 'digestSave', enabled: true, to: 'not-an-email', freq: 'daily', soon: 7, tz: 'Australia/Sydney' })).ok);
@@ -191,12 +196,40 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
     assert(!(await viewer('/api/feeds', { action: 'delete', token: r.token })).feeds); assert((await get(r.token))[0] === 200); // someone else can't delete it
     await admin('/api/feeds', { action: 'delete', token: r.token }); assert((await get(r.token))[0] === 404); ok('iCal feed: private link, category filter, delete'); }
   assert(!(await viewer('/api/op', { op: 'setExpiryWarn', args: [60, 30], today })).ok && (await admin('/api/op', { op: 'setExpiryWarn', args: [60, 30], today })).ok); ok('expiry window: admin only');
+  { // changing your password signs out your other devices, but not this one
+    const inv = await admin('/api/admin', { action: 'invite', role: 'viewer' }), a = client(), b = client();
+    assert((await a('/api/join', { code: inv.code, name: 'Two Phones', email: 'two@example.com', password: 'first password' })).ok && (await b('/api/login', { name: 'Two Phones', password: 'first password' })).ok);
+    assert((await a('/api/password', { old: 'first password', new: 'second password' })).ok); assert.strictEqual((await b('/api/state')).status, 401); assert((await a('/api/state')).ok); ok('changing a password signs out other devices');
+  }
+  { // stocktake, repeats and repair costs: who may do what, over the real API
+    const L = require('../public/logic.js'), v = (who, op, ...args) => who('/api/op', { op, args, today }), far = L.addDays(today, 300);
+    assert(!(await v(viewer, 'saveStocktake', { start: far })).ok && !(await v(viewer, 'countStock', 'x', [])).ok && !(await v(viewer, 'setRepairCost', 'x', 'y', 1)).ok);
+    const inv = await admin('/api/admin', { action: 'invite', role: 'leader' }), lead = client(); assert((await lead('/api/join', { code: inv.code, name: 'Stocktake Leader', email: 'stk@example.com', password: 'leaders pass' })).ok);
+    for (const o of ['saveStocktake', 'countStock', 'finishStocktake', 'deleteStocktake']) assert.strictEqual((await v(lead, o, 'x', [])).status, 403); ok('stocktake is for admins only');
+    { const mk = await v(lead, 'saveItem', { name: 'Leader item', total: 2, value: 50 }), id = mk.item.id, old = mk.state.items.find(i => i.id !== id).id; assert(mk.ok && (await v(lead, 'saveItem', { id, name: 'Leader item', total: 3, value: 50 })).ok);
+      assert(!(await v(lead, 'saveItem', { id: old, name: 'Mine now', total: 1 })).ok && !(await v(lead, 'addTask', id, 'Check', 30)).ok); for (const o of ['deleteItem', 'deleteKit', 'renewRegos']) assert.strictEqual((await v(lead, o, id)).status, 403); ok('leaders change only items they added; maintenance needs a team');
+      const see = (await viewer('/api/state')).state; assert(see.items.length && !see.log.length && see.items.every(i => i.value === undefined) && see.patrols.every(p => !p.members.length)); assert.strictEqual((await viewer('/api/archive', { kind: 'log' })).status, 403); ok('viewers are not sent the log, values, members or archive'); }
+    const k = await v(admin, 'saveStocktake', { start: far }); assert(k.ok, k.error);
+    const it = k.state.items.find(i => !i.kind && !i.needsDriver && !(i.needs || []).length), bk = { itemId: it.id, qty: 1, start: far, end: far, borrower: 'Repeat test' };
+    assert(/stocktake/.test((await v(lead, 'createBooking', bk)).error)); ok('a stocktake blocks new bookings');
+    const start = L.addDays(far, -21), r = await v(admin, 'createBooking', Object.assign({}, bk, { start, end: start, repeat: { every: 7, until: L.addDays(far, 7), skip: true } }));
+    assert(r.ok, r.error); assert.deepStrictEqual([r.dates, r.skipped], [4, [far]]); assert(!r.state.log[0].msg.includes('undefined'));
+    const c = await v(admin, 'cancelSeries', r.bookings[0].id); assert.strictEqual(c.count, 4); ok('repeat booking skips the stocktake, and cancels as a series');
+    assert((await v(admin, 'deleteStocktake', k.id)).ok);
+  }
   { // backups + hardening
     let r = await admin('/api/admin', { action: 'backupNow' }); assert(r.ok);
     r = await admin('/api/admin', { action: 'backupList' }); assert(r.ok && r.backups.length >= 1 && r.backups[0].kind === 'manual');
     const id = r.backups[0].id;
     const g = await admin('/api/admin', { action: 'backupGet', id }); assert(g.ok && Array.isArray(g.state.items)); ok('admin can take, list and download a backup');
     assert((await viewer('/api/admin', { action: 'backupList' })).status === 403); ok('only admins can see backups');
+    // the nightly job (needs `wrangler dev --test-scheduled`): one nightly and one monthly copy, and running it again adds nothing
+    if (process.env.NO_SCHEDULED !== '1') {
+      const night = async () => { await fetch(BASE + '/__scheduled?cron=0+20+*+*+*'); await new Promise(res => setTimeout(res, 1500)); return (await admin('/api/admin', { action: 'backupList' })).backups; };
+      let bl = await night(); bl = await night();
+      assert.strictEqual(bl.filter(b => b.kind === 'auto').length, 1); assert.strictEqual(bl.filter(b => b.kind === 'monthly').length, 1);
+      assert.strictEqual(bl.find(b => b.kind === 'monthly').taken.slice(0, 7), bl.find(b => b.kind === 'auto').taken.slice(0, 7)); ok('nightly job keeps one nightly and one monthly backup');
+    }
     const n0 = g.state.items.length;
     r = await admin('/api/op', { op: 'saveItem', args: [{ name: 'Temp thing', code: 'TT', total: 1 }], today }); assert(r.ok && r.state.items.length === n0 + 1);
     r = await admin('/api/admin', { action: 'backupRestore', id }); assert(r.ok);
@@ -209,8 +242,8 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
       r = await admin('/api/op', { op: 'replaceState', args: [{ items: cur.items, bookings: cur.bookings.concat(old), log: cur.log }], today }); assert(r.ok);
       r = await admin('/api/op', { op: 'saveItem', args: [{ name: 'Nudge', code: 'NG', total: 1 }], today });
       assert(!r.state.bookings.some(b => b.id === 'oldb1'));
-      r = await viewer('/api/archive', { kind: 'booking', q: 'annie' }); assert(r.ok && r.rows.length === 1 && r.rows[0].data.borrower === 'Archived Annie'); ok('old bookings are archived, not deleted, and searchable');
-      r = await viewer('/api/archive', { kind: 'booking', q: 'nobody' }); assert(r.ok && r.rows.length === 0);
+      r = await admin('/api/archive', { kind: 'booking', q: 'annie' }); assert(r.ok && r.rows.length === 1 && r.rows[0].data.borrower === 'Archived Annie'); ok('old bookings are archived, not deleted, and searchable');
+      r = await admin('/api/archive', { kind: 'booking', q: 'nobody' }); assert(r.ok && r.rows.length === 0);
     }
     r = await admin('/api/op', { op: 'saveItem', args: [{ name: 'Rego trailer', code: 'RT', total: 1, kind: 'trailer' }], today }); const rt = r.state.items.find(i => i.name === 'Rego trailer');
     r = await viewer('/api/op', { op: 'renewRegos', args: [[{ itemId: rt.id, n: 1, date: '2030-01-01' }]], today }); assert.strictEqual(r.status, 403);

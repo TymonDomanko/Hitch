@@ -7,7 +7,7 @@ The **demo site** is a pretend group you can sign into as an admin, leader or vi
 
 [![Try the demo](https://raw.githubusercontent.com/TymonDomanko/hitch/main/docs/try-demo.svg)](https://hitch-demo.tdomanko.workers.dev)
 
- In any group, **Settings → Take the tour** shows a short guided tour of the main screens.
+In any group, **Settings → Take the tour** shows a short guided tour of the main screens.
 
 ## 1. Deploy
 1. Make a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and a free [GitHub account](https://github.com/signup) if you don't have them.
@@ -31,7 +31,7 @@ Open the address **straight away**: the first person to visit creates the group 
 - **Email summary and overdue reminders**: [Email setup](Email-setup). Needs a Google Workspace mailbox or a free Resend key.
 - **Install on phones:** open the site in the phone's browser and choose "Add to Home Screen".
 - **Your own web address:** [Custom domain](Custom-domain). Decide before printing QR labels, because they contain the address.
-- **Backups:** Settings → Export, now and then.
+- **Backups** are taken every night (Settings → Automatic backups). Download one now and then to keep a copy outside Cloudflare.
 
 ## Getting updates
 Your copy updates itself every night from the original project's released version (`main`), so you normally don't have to do anything. See [Updates](Updates) for how it works and how to turn it off.

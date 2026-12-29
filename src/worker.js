@@ -16,11 +16,12 @@ function same(a, b) { if (a.length !== b.length) return false; let r = 0; for (l
 
 const RANK = { viewer: 0, leader: 1, admin: 2 };
 // operation -> minimum role
+// (Some ops are stricter than this inside logic.js: leaders only change items they added, and maintenance needs a maintenance team.)
 const OPS = {
-  importItems: 'admin', renewRegos: 'leader', saveItem: 'leader', createBooking: 'leader', createBookings: 'leader', checkOutMany: 'leader', returnMany: 'leader', cancelBooking: 'leader', editBooking: 'leader', setResponsible: 'leader', saveUnit: 'leader', checkOut: 'leader', returnBooking: 'leader',
-  reportIssue: 'leader', reportUnitIssue: 'leader', setLevels: 'leader', moveState: 'leader', scanCheckOut: 'leader', resolveIssue: 'leader', addTask: 'leader', deleteTask: 'leader', completeTask: 'leader',
-  saveKit: 'leader', deleteKit: 'leader', savePatrol: 'leader', deletePatrol: 'leader', saveEvent: 'leader', deleteEvent: 'leader', saveEventPatrol: 'leader', moveEventReturn: 'leader', deleteEventPatrol: 'leader',
-  deleteItem: 'admin', setReadyWarn: 'admin', setExpiryWarn: 'admin', saveTeam: 'admin', deleteTeam: 'admin', restoreItem: 'admin', undoCancel: 'leader', replaceState: 'admin',
+  importItems: 'admin', renewRegos: 'admin', saveItem: 'leader', createBooking: 'leader', createBookings: 'leader', checkOutMany: 'leader', returnMany: 'leader', cancelBooking: 'leader', cancelSeries: 'leader', setRepairCost: 'leader', editBooking: 'leader', setResponsible: 'leader', saveUnit: 'leader', checkOut: 'leader', returnBooking: 'leader',
+  reportIssue: 'leader', reportUnitIssue: 'leader', setLevels: 'leader', moveState: 'leader', scanCheckOut: 'leader', resolveIssue: 'leader', setIssueFunctional: 'leader', addTask: 'leader', deleteTask: 'leader', completeTask: 'leader',
+  saveKit: 'leader', deleteKit: 'admin', savePatrol: 'leader', deletePatrol: 'leader', saveEvent: 'leader', deleteEvent: 'leader', saveEventPatrol: 'leader', moveEventReturn: 'leader', deleteEventPatrol: 'leader',
+  deleteItem: 'admin', setReadyWarn: 'admin', setCameraScan: 'admin', setExpiryWarn: 'admin', saveTeam: 'admin', deleteTeam: 'admin', restoreItem: 'admin', undoCancel: 'leader', replaceState: 'admin', saveStocktake: 'admin', deleteStocktake: 'admin', finishStocktake: 'admin', countStock: 'admin',
 };
 const MAX_JSON = 1800000; // D1 rows are limited to 2 MB
 const DEMO_MAX_JSON = 400000; // the public demo is kept small
@@ -91,7 +92,7 @@ async function createUser(env, name, pw, role, email) {
 }
 
 async function login(env, req, url, body) {
-  const name = cleanName(body.name).toLowerCase(), now = Math.floor(Date.now() / 1000);
+  const name = cleanName(body.name).toLowerCase().slice(0, 60), now = Math.floor(Date.now() / 1000);
   // Count this attempt before checking the password (one atomic step), so a burst of parallel guesses can't all slip past the limit.
   // Eight guesses are checked; after that the name is locked for 15 minutes.
   const att = await env.DB.prepare(`INSERT INTO attempts (name,fails,locked_until) VALUES (?,1,0)
@@ -131,6 +132,9 @@ async function applyOp(env, user, op, args, today) {
       if (!n || !Array.isArray(n.items) || !Array.isArray(n.bookings) || ![...n.items, ...n.bookings].every(x => x && typeof x === 'object' && !Array.isArray(x))) return fail('That is not a valid backup.');
       state.items = n.items; state.bookings = n.bookings;
       state.patrols = Array.isArray(n.patrols) ? n.patrols : []; state.events = Array.isArray(n.events) ? n.events : []; state.log = Array.isArray(n.log) ? n.log.slice(0, 500) : []; state.trimmed = Array.isArray(n.log) ? n.log.slice(500).filter(e => e && typeof e === 'object') : [];
+      state.stocktakes = Array.isArray(n.stocktakes) ? n.stocktakes : []; state.kits = Array.isArray(n.kits) ? n.kits : []; // kits point at items, so they go with them
+      if (Array.isArray(n.teams)) state.teams = n.teams;
+      if (n.settings && typeof n.settings === 'object' && !Array.isArray(n.settings)) state.settings = n.settings;
       state.actor = user.name; res = { ok: true };
       state.log.unshift({ t: today, msg: 'Data replaced (import/reset)', who: user.name });
     } else {
@@ -159,7 +163,7 @@ async function applyOp(env, user, op, args, today) {
 /* ---------- automatic backups ---------- */
 async function gz(text) { return b64(new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer())); }
 async function gunzip(data) { const u = Uint8Array.from(atob(data), c => c.charCodeAt(0)); return await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text(); }
-const KEEP = { auto: 30, manual: 10, restore: 5 };
+const KEEP = { auto: 30, manual: 10, restore: 5, monthly: 12 }; // monthly: the first nightly copy of each month, kept for a year
 async function takeBackup(env, kind, today) {
   const row = await env.DB.prepare('SELECT json FROM state WHERE id=1').first();
   const data = await gz(row.json);
@@ -168,8 +172,9 @@ async function takeBackup(env, kind, today) {
 }
 async function runBackup(env) {
   const cfg = await getDigest(env), today = localToday(cfg.tz);
-  if (await env.DB.prepare("SELECT 1 FROM backups WHERE kind='auto' AND taken=?").bind(today).first()) return;
-  await takeBackup(env, 'auto', today);
+  if (!(await env.DB.prepare("SELECT 1 FROM backups WHERE kind='auto' AND taken=?").bind(today).first())) await takeBackup(env, 'auto', today);
+  // one copy a month is kept for a year, so there is always something to go back to beyond the last 30 nights
+  if (!(await env.DB.prepare("SELECT 1 FROM backups WHERE kind='monthly' AND taken LIKE ?").bind(today.slice(0, 7) + '-%').first())) await takeBackup(env, 'monthly', today);
 }
 
 /* ---------- email digest (daily cron; sent through Resend) ---------- */
@@ -310,7 +315,7 @@ async function runExpiry(env) {
   return r;
 }
 
-async function admin(env, user, body, url) {
+async function admin(env, user, body) {
   if (user.role !== 'admin') return fail('Admins only.', 403);
   if (isDemo(env) && !['list', 'digestGet'].includes(body.action)) return fail(DEMO_BLOCKED, 403);
   const id = parseInt(body.id, 10);
@@ -498,7 +503,7 @@ async function handle(req, env) {
     const since = parseInt(url.searchParams.get('since'), 10);
     const row = await env.DB.prepare('SELECT json,version FROM state WHERE id=1').first();
     if (since === row.version) return json({ ok: true, unchanged: true, version: row.version });
-    return json({ ok: true, version: row.version, state: JSON.parse(row.json) });
+    const st = JSON.parse(row.json); return json({ ok: true, version: row.version, state: user.role === 'viewer' ? L.forViewer(st) : st });
   }
   if (path === '/api/feeds' && req.method === 'POST') return feeds(env, user, body);
   if (path === '/api/people' && req.method === 'POST') { // names only, for choosing who is responsible
@@ -516,6 +521,7 @@ async function handle(req, env) {
   if (path === '/api/op' && req.method === 'POST' && !user.email) return fail('Add your email address first (you will be asked when the page reloads).', 403);
   if (path === '/api/op' && req.method === 'POST') return applyOp(env, user, body.op, body.args, body.today);
   if (path === '/api/archive' && req.method === 'POST') {
+    if (user.role === 'viewer') return fail('Your role does not allow that.', 403);
     const kind = body.kind === 'log' ? 'log' : 'booking', q = String(body.q || '').trim().toLowerCase().slice(0, 60);
     const rows = (await env.DB.prepare('SELECT id,day,data FROM archive WHERE kind=? AND lower(data) LIKE ? ORDER BY day DESC, id DESC LIMIT 200').bind(kind, '%' + q.replace(/[%_\\]/g, '') + '%').all()).results;
     return json({ ok: true, kind, rows: rows.map(r => ({ id: r.id, day: r.day, data: JSON.parse(r.data) })) });
@@ -527,9 +533,11 @@ async function handle(req, env) {
     if (typeof body.new !== 'string' || body.new.length < 8 || body.new.length > 200) return fail('New password must be at least 8 characters.');
     const salt = rand(16);
     await env.DB.prepare('UPDATE users SET salt=?, pw_hash=? WHERE id=?').bind(salt, await hashPw(body.new, salt), user.id).run();
+    const cur = /(?:^|;\s*)sid=([0-9a-f]{64})/.exec(req.headers.get('cookie') || ''); // sign out every other device, in case someone else knew the old password
+    await env.DB.prepare('DELETE FROM sessions WHERE user_id=? AND token_hash<>?').bind(user.id, cur ? await sha(cur[1]) : '').run();
     return json({ ok: true });
   }
-  if (path === '/api/admin' && req.method === 'POST') return admin(env, user, body, url);
+  if (path === '/api/admin' && req.method === 'POST') return admin(env, user, body);
   return fail('Not found.', 404);
 }
 
@@ -541,7 +549,7 @@ export default {
     if (!path.startsWith('/api/')) return env.ASSETS.fetch(req);
     try { return await handle(req, env); } catch (e) {
       console.error(e);
-      if (/no such table/i.test(String(e && e.message || e))) return json({ ok: false, code: 'nomigrate', error: 'The database exists but has no tables yet. Run the migrations (npm run deploy, or paste migrations/0001_init.sql into the D1 console).' }, 503);
+      if (/no such table/i.test(String(e && e.message || e))) return json({ ok: false, code: 'nomigrate', error: 'The database exists but has no tables yet. Run the migrations with: npm run deploy' }, 503);
       return fail('Server error.', 500);
     }
   },
