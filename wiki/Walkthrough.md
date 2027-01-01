@@ -10,7 +10,7 @@ A quick tour of the day-to-day flow. Leaders and admins can do most of it (leade
 | **Name** | How the item is tracked. Names are unique, so "Bell tent" and "Gas bottle" can't be entered twice. |
 | **Code** | Your own label or asset number, if you have one. |
 | **Quantity owned** | How many you have, e.g. 10 tents. |
-| **Category** | Groups items for filtering, calendar views and printed sheets (Hiking, Boating, Cooking…). It suggests ones you've used so the spelling stays the same. |
+| **Category** | Groups items for filtering, calendar views and printed sheets (Hiking, Boating, Cooking…). An item can be in more than one: put commas between, like "Camping, Safety". It suggests ones you've used so the spelling stays the same. |
 | **Stored at** | Where it lives (e.g. "Shed, shelf 2"). |
 | **Warn me when fewer than this many are in store** | Low-stock alert. |
 | **Purchase date / Value** | Optional. Gives the Items tab a total equipment value. |

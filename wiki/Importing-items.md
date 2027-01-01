@@ -13,7 +13,7 @@ A backup is taken automatically just before the import, so you can roll back fro
 
 - Fixes ALL CAPS and all-lowercase names, categories and locations.
 - Turns dates into proper dates (day/month/year by default, tick the box for US style) and values into plain amounts.
-- Lets you rename or merge categories and locations (give two the same name to join them).
+- Lets you rename or merge categories and locations (give two the same name to join them). A comma in a category puts the item in more than one.
 - Can combine rows with the same name into one item with a quantity.
 - Flags problems on each row (no name, quantity not a number, date not understood). You can edit the name and quantity right in the table.
 - Spots items that **already exist** in Hitch. Each one is skipped by default, or you can choose *Add to existing* to top up its quantity (blank category, location and value are filled in too).

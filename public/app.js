@@ -362,7 +362,7 @@
 
   /* calendar */
   // Calendar filters: one item, and/or one category ('__none__' = items without a category)
-  const inCat = (i, c) => !c || (c === '__none__' ? !(i && (i.category || '').trim()) : !!i && (i.category || '').trim() === c);
+  const inCat = (i, c) => !c || L.inCats(i, [c]);
   const calShows = itemId => (!cal.item || itemId === cal.item) && inCat(item(itemId), cal.cat);
   // Calendars from elsewhere (e.g. hall hire) that an admin has added. Loaded when the calendar is opened, and again after ten minutes.
   let ext = null; const calHide = new Set(JSON.parse(localStorage.getItem('cal-hide') || '[]'));
@@ -891,25 +891,26 @@
   }
 
   /* categories and printable sheets (e.g. everything for hiking, with blank columns to write patrol names in) */
-  const categories = () => [...new Set(S.items.map(i => (i.category || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const categories = () => [...new Set(S.items.flatMap(L.catsOf))].sort((a, b) => a.localeCompare(b));
   function sheetHtml(cats, o) {
-    const sel = S.items.filter(i => cats.includes((i.category || '').trim() || '__none__')).sort((a, b) => ((a.category || '~').localeCompare(b.category || '~')) || a.name.localeCompare(b.name));
+    const grp = i => L.catsOf(i).find(c => cats.includes(c)) || ''; // listed once, under the first of its categories that was ticked
+    const sel = S.items.filter(i => L.inCats(i, cats)).sort((a, b) => ((grp(a) || '~').localeCompare(grp(b) || '~')) || a.name.localeCompare(b.name));
     const heads = o.heads, ncol = Math.max(1, Math.min(12, Math.max(o.cols, heads.length))), cols = Array.from({ length: ncol }, (_, k) => heads[k] || '');
-    const many = new Set(sel.map(i => i.category || '')).size > 1, title = o.title || cats.map(c => c === '__none__' ? 'Uncategorised' : c).join(' & ');
+    const many = new Set(sel.map(grp)).size > 1, title = o.title || cats.map(c => c === '__none__' ? 'Uncategorised' : c).join(' & ');
     let last = null, body = '';
     for (const i of sel) {
-      if (many && (i.category || '') !== last) { last = i.category || ''; body += `<tr class="grp"><td colspan="${2 + (o.qty ? 1 : 0) + ncol}">${esc(last || 'Uncategorised')}</td></tr>`; }
+      if (many && grp(i) !== last) { last = grp(i); body += `<tr class="grp"><td colspan="${2 + (o.qty ? 1 : 0) + ncol}">${esc(last || 'Uncategorised')}</td></tr>`; }
       body += `<tr><td class="nm">${esc(i.name)}${i.code ? ` <span class="small muted">${esc(i.code)}</span>` : ''}</td>${o.qty ? `<td class="q">${i.total}</td>` : ''}${cols.map(() => '<td class="blank"></td>').join('')}</tr>`;
     }
     return `<h2 style="margin:0">${esc(title)}</h2><div class="small muted" style="margin-bottom:.6rem">${esc(groupName)} · printed ${fd(todayStr())} · ${sel.length} item${sel.length === 1 ? '' : 's'}</div>
       <table class="sheet"><tr><th class="nm">Item</th>${o.qty ? '<th class="q">Qty</th>' : ''}${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr>${body}</table>`;
   }
   function sheetForm() {
-    const cs = categories(), none = S.items.filter(i => !(i.category || '').trim()).length;
+    const cs = categories(), none = S.items.filter(i => !L.catsOf(i).length).length;
     if (!S.items.length) return toast('Add an item first.');
     dialog(`<h2>Print a sheet</h2><p class="small muted" style="margin-top:0">A list of the gear in the categories you tick, with blank columns to write patrol names in and mark things off. Fill it in on paper later.</p><form>
       <label style="margin-top:0">Which categories?</label>
-      ${cs.map(c => `<label style="display:flex;gap:.5rem;align-items:center;color:inherit;margin:.25rem 0"><input type="checkbox" name="c_${esc(c)}"> ${esc(c)} <span class="muted small">(${S.items.filter(i => (i.category || '').trim() === c).length})</span></label>`).join('')}
+      ${cs.map(c => `<label style="display:flex;gap:.5rem;align-items:center;color:inherit;margin:.25rem 0"><input type="checkbox" name="c_${esc(c)}"> ${esc(c)} <span class="muted small">(${S.items.filter(i => inCat(i, c)).length})</span></label>`).join('')}
       ${none ? `<label style="display:flex;gap:.5rem;align-items:center;color:inherit;margin:.25rem 0"><input type="checkbox" name="c___none__"> Uncategorised <span class="muted small">(${none})</span></label>` : ''}
       <div class="two"><div><label>Blank columns</label><input type="number" name="cols" min="1" max="12" value="4"></div><div><label style="margin-top:.7rem">&nbsp;</label><label style="display:flex;gap:.5rem;align-items:center;color:inherit"><input type="checkbox" name="qty" checked> Show quantity owned</label></div></div>
       <label>Column headings (optional, separated by commas)</label><input name="heads" placeholder="e.g. Eagles, Hawks, Owls – or leave empty">
@@ -988,7 +989,7 @@
   }
   function items() {
     const t = todayStr(), qq = q.toLowerCase();
-    const xs = S.items.filter(i => (!catf || (catf === '__none__' ? !i.category : i.category === catf)) && (!qq || (i.name + ' ' + i.code + ' ' + i.category + ' ' + i.location + ' ' + (i.tracked ? Object.keys(i.units || {}).map(n => (i.units[n] || {}).reg || '').join(' ') : '')).toLowerCase().includes(qq))).sort((a, b) => a.name.localeCompare(b.name));
+    const xs = S.items.filter(i => inCat(i, catf) && (!qq || (i.name + ' ' + i.code + ' ' + i.category + ' ' + i.location + ' ' + (i.tracked ? Object.keys(i.units || {}).map(n => (i.units[n] || {}).reg || '').join(' ') : '')).toLowerCase().includes(qq))).sort((a, b) => a.name.localeCompare(b.name));
     return `<div class="row"><h2 class="sp">Items</h2>${isAdmin() && S.items.some(isReg) ? '<button data-act="regos">🚗 Update regos</button>' : ''}${canScan() ? '<button data-act="scan" data-m="find">📷 Scan</button>' : ''}${isAdmin() ? '<button data-act="nav" data-v="stocktake">📋 Stocktake</button>' : ''}<button data-act="sheet">🖨 Print sheet</button><button data-act="allqr">🏷 QR labels</button><button class="pri" data-act="additem">+ Add item</button></div>
     ${kitsCard()}
     ${(() => { const v = L.totalValue(S); return v.total || S.items.some(i => typeof i.value === 'number') ? `<div class="small muted" style="margin:.2rem 0 .5rem">💲 Equipment value: <b>${money(v.total)}</b>${v.missing ? ` · ${v.missing} item${v.missing === 1 ? ' has' : 's have'} no value entered` : ''}</div>` : ''; })()}
@@ -1002,12 +1003,13 @@
   /* Suggestions under a text box (data-sug="category" or "location"): what other items already use, once typing starts.
      Our own list, as the browser's built-in one doesn't show reliably on phones. */
   const sugClose = () => document.querySelectorAll('.sug').forEach(x => { const i = x.previousElementSibling; if (i) i.setAttribute('aria-expanded', 'false'); x.remove(); });
-  const sugPick = li => { const i = li.parentElement.previousElementSibling; i.value = li.textContent; sugClose(); i.focus(); };
+  const sugPick = li => { const i = li.parentElement.previousElementSibling; i.value = (i.dataset.sug === 'category' ? i.value.replace(/[^,]*$/, '').replace(/,$/, ', ') : '') + li.textContent; sugClose(); i.focus(); };
   document.addEventListener('input', e => {
     const i = e.target, key = i.dataset && i.dataset.sug; if (!key) return; sugClose();
-    const v = i.value.trim().toLowerCase(); if (!v) return; const seen = new Map(), at = x => x.toLowerCase().indexOf(v);
-    for (const it of S.items) { const x = (it[key] || '').trim(); if (x && !seen.has(x.toLowerCase())) seen.set(x.toLowerCase(), x); }
-    const xs = [...seen.values()].filter(x => at(x) >= 0 && x !== i.value.trim()).sort((p, r) => !!at(p) - !!at(r) || p.localeCompare(r)).slice(0, 6); if (!xs.length) return; // those starting with it come first
+    const many = key === 'category', typed = (many ? i.value.split(',').pop() : i.value).trim(), v = typed.toLowerCase(); if (!v) return; const seen = new Map(), at = x => x.toLowerCase().indexOf(v);
+    const used = many ? L.catsOf({ category: i.value.replace(/[^,]*$/, '') }).map(x => x.toLowerCase()) : []; // already in the box
+    for (const x of S.items.flatMap(it => many ? L.catsOf(it) : [(it[key] || '').trim()])) { if (x && !used.includes(x.toLowerCase()) && !seen.has(x.toLowerCase())) seen.set(x.toLowerCase(), x); }
+    const xs = [...seen.values()].filter(x => at(x) >= 0 && x !== typed).sort((p, r) => !!at(p) - !!at(r) || p.localeCompare(r)).slice(0, 6); if (!xs.length) return; // those starting with it come first
     i.parentElement.classList.add('sugbox'); i.setAttribute('role', 'combobox'); i.setAttribute('aria-expanded', 'true'); i.setAttribute('aria-controls', 'suglist');
     const ul = document.createElement('ul'); ul.className = 'sug'; ul.id = 'suglist'; ul.setAttribute('role', 'listbox'); ul.innerHTML = xs.map((x, k) => `<li role="option" id="sug${k}">${esc(x)}</li>`).join(''); i.after(ul);
   });
@@ -1045,7 +1047,7 @@
       <div id="vehunits"></div>
       <div class="two"><div><label>Purchase date (optional)</label><input type="date" name="purchased" value="${esc(i.purchased || '')}"></div>
       <div><label>Value of each one, $ (optional)</label><input name="value" inputmode="decimal" value="${i.value == null ? '' : i.value}" placeholder="e.g. 120.00"></div></div>
-      <div class="two"><div><label>Category</label><input name="category" value="${esc(i.category)}" placeholder="Camping, Cooking…" data-sug="category" autocomplete="off"></div>
+      <div class="two"><div><label>Categories <span class="muted">(commas between)</span></label><input name="category" value="${esc(i.category)}" placeholder="Camping, Cooking…" data-sug="category" autocomplete="off"></div>
       <div><label>Stored at</label><input name="location" value="${esc(i.location)}" placeholder="Shelf / cupboard" data-sug="location" autocomplete="off"></div></div>
       <details class="more" ${(i.minLevel || i.checklist || (i.needs || []).length || (i.returnStates || []).length || i.notes) ? 'open' : ''}><summary>More options <span class="muted small">(low-stock warning, checklist, also book, states, notes)</span></summary>
       <label>Warn me when fewer than this many are in store (optional; for items with states, only ones ready to go out count)</label><input type="number" name="minLevel" min="0" value="${i.minLevel || 0}">
@@ -1510,7 +1512,7 @@
   function feedsCard(pref, bare) {
     const h3 = bare ? '' : '<h3>Calendar feed (iCal)</h3>';
     if (!feedData || feedData.loading) return h3 + '<div class="card muted small">Loading…</div>';
-    const cats = categories(), hasNone = S.items.some(i => !(i.category || '').trim());
+    const cats = categories(), hasNone = S.items.some(i => !L.catsOf(i).length);
     return `${h3}<div class="card" id="feedbox"><p class="small muted" style="margin-top:0">Show the group's bookings in Google Calendar, Apple Calendar or Outlook. Each booking becomes one event named like <b>Scout hike - Checked out</b>, with the items listed in the description. The link is private: anyone who has it can see the bookings, so don't share it.</p>
       ${(feedData.feeds || []).map(f => `<div class="card" style="margin:.4rem 0"><div class="row"><b class="sp">${esc(f.label || (f.cats.length ? 'Some categories' : 'Everything'))}</b><button class="sm" data-act="feedcopy" data-t="${f.token}">Copy link</button><button class="sm dng" data-act="feeddel" data-t="${f.token}">Delete</button></div>
         <div class="small muted">${f.cats.length ? esc(f.cats.map(c => c === '__none__' ? 'No category' : c).join(', ')) : 'All categories'}</div><input readonly value="${esc(feedUrl(f.token))}" data-sel style="margin-top:.3rem;font-size:.8rem"></div>`).join('') || '<div class="small muted">No links yet.</div>'}
@@ -1614,7 +1616,7 @@
         <label style="display:flex;gap:.5rem;align-items:flex-start;color:inherit"><input type="checkbox" data-imp="opt" data-k="lineValue" ${imp.opts.lineValue ? 'checked' : ''}> <span>The value is for the whole line (divide by quantity to get the value of each one)</span></label>
         <label style="display:flex;gap:.5rem;align-items:center;color:inherit"><input type="checkbox" data-imp="opt" data-k="fixCase" ${imp.opts.fixCase ? 'checked' : ''}> Fix ALL CAPS and all lowercase names, categories and locations</label>
         <label style="display:flex;gap:.5rem;align-items:center;color:inherit"><input type="checkbox" data-imp="opt" data-k="us" ${imp.opts.us ? 'checked' : ''}> Dates in the file are month/day/year (US style). Otherwise day/month/year.</label></div>
-      <div class="two"><div class="card"><b>Categories</b><div class="small muted">Rename or merge: give two the same name to join them.</div>${ren(cats, 'cat')}</div>
+      <div class="two"><div class="card"><b>Categories</b><div class="small muted">Rename or merge: give two the same name to join them. A comma puts an item in more than one.</div>${ren(cats, 'cat')}</div>
         <div class="card"><b>Locations</b><div class="small muted">Same idea.</div>${ren(locs, 'loc')}</div></div>
       <div class="row" style="margin:.4rem 0"><h3 class="sp" style="margin:0">Check the items (${inc.length} will be imported${issues ? ', ' + issues + ' need a look' : ''})</h3><button class="sm" data-act="impall" data-v="1">Tick all</button><button class="sm" data-act="impall" data-v="0">Untick all</button></div>
       <div style="overflow:auto"><table class="pack" style="min-width:680px"><tr><th></th><th>Name</th><th>Qty</th><th>Category</th><th>Location</th><th>Value</th><th>Notes</th></tr>
