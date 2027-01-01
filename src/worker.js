@@ -20,7 +20,7 @@ const RANK = { viewer: 0, leader: 1, admin: 2 };
 // (Some ops are stricter than this inside logic.js: leaders only change items they added, and maintenance needs a maintenance team.)
 const OPS = {
   importItems: 'admin', renewRegos: 'admin', saveItem: 'leader', createBooking: 'leader', createBookings: 'leader', checkOutMany: 'leader', returnMany: 'leader', cancelBooking: 'leader', cancelSeries: 'leader', setRepairCost: 'leader', editBooking: 'leader', setResponsible: 'leader', saveUnit: 'leader', checkOut: 'leader', returnBooking: 'leader',
-  setPhoto: 'leader', reportIssue: 'leader', reportUnitIssue: 'leader', setLevels: 'leader', moveState: 'leader', scanCheckOut: 'leader', resolveIssue: 'leader', setIssueFunctional: 'leader', addTask: 'leader', deleteTask: 'leader', completeTask: 'leader',
+  setPhoto: 'leader', setPhotos: 'admin', reportIssue: 'leader', reportUnitIssue: 'leader', setLevels: 'leader', moveState: 'leader', scanCheckOut: 'leader', resolveIssue: 'leader', setIssueFunctional: 'leader', addTask: 'leader', deleteTask: 'leader', completeTask: 'leader',
   saveKit: 'leader', deleteKit: 'admin', savePatrol: 'leader', deletePatrol: 'leader', saveEvent: 'leader', deleteEvent: 'leader', saveEventPatrol: 'leader', moveEventReturn: 'leader', deleteEventPatrol: 'leader',
   deleteItem: 'admin', setReadyWarn: 'admin', setCameraScan: 'admin', setExpiryWarn: 'admin', saveTeam: 'admin', deleteTeam: 'admin', restoreItem: 'admin', undoCancel: 'leader', replaceState: 'admin', saveStocktake: 'admin', deleteStocktake: 'admin', finishStocktake: 'admin', countStock: 'admin',
 };
@@ -445,16 +445,26 @@ async function getPhoto(env, id, small) {
   // a changed photo gets a new id, so a copy can be kept by the browser
   return new Response(b, { headers: { 'content-type': 'image/jpeg', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'", 'cache-control': 'private, max-age=2592000, immutable' } });
 }
+const photoFor = b => { b = b || {}; const t = { itemId: String(b.itemId || ''), unit: parseInt(b.unit, 10) || 0, issueId: String(b.issueId || '') }; return [t, [t.itemId, t.unit, t.issueId].join('/').slice(0, 200)]; };
 async function savePhoto(env, user, body) {
   if (isDemo(env)) return fail('Photos can\'t be added in the demo.', 403);
   if (RANK[user.role] < RANK.leader) return fail('Your role does not allow that.', 403);
-  const t = { itemId: String(body.itemId || ''), unit: parseInt(body.unit, 10) || 0, issueId: String(body.issueId || '') }, ref = [t.itemId, t.unit, t.issueId].join('/').slice(0, 200), at = Date.now();
+  const [t, ref] = photoFor(body), at = Date.now();
+  // Loading a ZIP: each picture is stored first ("hold"), then they are put on their items together ("attach"), as one change.
+  if ((body.hold || body.attach) && user.role !== 'admin') return fail('Your role does not allow that.', 403);
+  if (body.attach) {
+    if (!Array.isArray(body.attach) || !body.attach.length || body.attach.length > 50) return fail('Bad request.');
+    const want = body.attach.map(x => [...photoFor(x), String((x || {}).id || '')]), have = new Map((await env.DB.prepare(`SELECT id,ref FROM photos WHERE id IN (${want.map(() => '?').join()})`).bind(...want.map(x => x[2])).all()).results.map(r => [r.id, r.ref]));
+    if (want.some(x => have.get(x[2]) !== x[1])) return fail('Those photos are no longer here. Load the file again.');
+    return applyOp(env, user, 'setPhotos', [want.map(x => [x[0], x[2]])], body.today, () => env.DB.batch(want.map(x => env.DB.prepare('DELETE FROM photos WHERE ref=? AND id<>? AND at<=?').bind(x[1], x[2], at))));
+  }
   if (body.remove === true) return applyOp(env, user, 'setPhoto', [t, ''], body.today, () => env.DB.prepare('DELETE FROM photos WHERE ref=? AND at<=?').bind(ref, at).run());
   const { data, thumb } = body;
   if (typeof data !== 'string' || typeof thumb !== 'string' || data.length > PHOTO_MAX || thumb.length > THUMB_MAX || !JPEG.test(data) || !JPEG.test(thumb)) return fail('That photo could not be used. Try another one.');
   if ((await env.DB.prepare('SELECT count(*) n FROM photos').first()).n >= MAX_PHOTOS) return fail('There is no room for more photos. Remove some old ones first.');
   const id = rand(12); let ok = false;
   await env.DB.prepare('INSERT INTO photos (id,ref,at,thumb,data) VALUES (?,?,?,?,?)').bind(id, ref, at, thumb, data).run();
+  if (body.hold) return json({ ok: true, id }); // never attached? the nightly tidy clears it
   try { return await applyOp(env, user, 'setPhoto', [t, id], body.today, async () => { ok = true; await env.DB.prepare('DELETE FROM photos WHERE ref=? AND id<>? AND at<=?').bind(ref, id, at).run(); }); }
   finally { if (!ok) await env.DB.prepare('DELETE FROM photos WHERE id=?').bind(id).run(); }
 }
@@ -637,7 +647,7 @@ async function handle(req, env) {
   }
   if (path === '/api/op' && req.method === 'POST' && !user.email) return fail('Add your email address first (you will be asked when the page reloads).', 403);
   if (path === '/api/op' && req.method === 'POST') {
-    if (body.op === 'setPhoto') return fail('Unknown action.'); // only through /api/photos, which stores the picture too
+    if (body.op === 'setPhoto' || body.op === 'setPhotos') return fail('Unknown action.'); // only through /api/photos, which stores the picture too
     return applyOp(env, user, body.op, body.args, body.today);
   }
   if (path === '/api/archive' && req.method === 'POST') {

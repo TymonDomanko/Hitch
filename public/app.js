@@ -66,9 +66,30 @@
   document.addEventListener('error', e => { const i = e.target; if (i.matches && i.matches('img.thumb,.photo>img')) { const b = i.closest('.photo'); i.style.visibility = 'hidden'; if (b) { i.style.height = '0'; b.classList.add('gone'); } } }, true); // e.g. offline, or a backup from another Hitch
   // Everything that has a photo, with a file name for the download
   function allPhotos() {
-    const out = [], add = (id, name) => { if (/^[0-9a-f]{24}$/.test(id || '')) out.push({ id, name }); };
-    for (const i of S.items) { add(i.photo, i.name); Object.entries(i.units || {}).forEach(([n, u]) => add(u.photo, `${i.name} #${n}${u.reg ? ' ' + u.reg : ''}`)); (i.issues || []).forEach(x => add(x.photo, `${i.name}${x.unit ? ' #' + x.unit : ''} problem ${x.date}`)); }
-    const seen = {}; return out.map(x => { const b = x.name.replace(/[\\/:*?"<>|\x00-\x1f]+/g, '-').slice(0, 90).trim(), k = b.toLowerCase(); seen[k] = (seen[k] || 0) + 1; return { id: x.id, name: b + (seen[k] > 1 ? ` (${seen[k]})` : '') + '.jpg' }; });
+    const out = [], add = (id, name, of) => { if (/^[0-9a-f]{24}$/.test(id || '')) out.push({ id, name, of }); };
+    for (const i of S.items) { const of = { itemId: i.id, item: i.name }; add(i.photo, i.name, of); Object.entries(i.units || {}).forEach(([n, u]) => add(u.photo, `${i.name} #${n}${u.reg ? ' ' + u.reg : ''}`, { ...of, unit: +n })); (i.issues || []).forEach(x => add(x.photo, `${i.name}${x.unit ? ' #' + x.unit : ''} problem ${x.date}`, { ...of, issueId: x.id })); }
+    const seen = {}; return out.map(x => { const b = x.name.replace(/[\\/:*?"<>|\x00-\x1f]+/g, '-').slice(0, 90).trim(), k = b.toLowerCase(); seen[k] = (seen[k] || 0) + 1; return { id: x.id, of: x.of, name: b + (seen[k] > 1 ? ` (${seen[k]})` : '') + '.jpg' }; });
+  }
+  const b64 = async bytes => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(',')[1]); r.onerror = rej; r.readAsDataURL(new Blob([bytes])); });
+  // Puts the photos in a downloaded ZIP back. Anything that still has its photo is left alone, so it is safe to do twice.
+  async function loadPhotos(file) {
+    const files = await L.unzip(new Uint8Array(await file.arrayBuffer())).catch(() => null); if (!files) return { error: 'That isn\'t a ZIP file.' };
+    const base = n => n.split('/').pop().normalize('NFC'), ix = files.find(f => base(f.name) === 'hitch-photos.json'); let map;
+    try { map = JSON.parse(new TextDecoder().decode(ix.bytes)).photos; } catch (e) { } if (!Array.isArray(map)) return { error: 'That ZIP didn\'t come from Hitch\'s "All photos" button, or its hitch-photos.json file is missing.' };
+    const n = { done: 0, had: 0, lost: 0, bad: 0 }, used = new Set(); let held = [];
+    const flush = async () => { if (!held.length) return ''; const r = await api('/api/photos', { attach: held, today: todayStr() }); held = []; if (!r.ok) return r.error; n.done += r.done; S = r.state; version = r.version; render(); return ''; };
+    for (let k = 0; k < map.length; k++) {
+      if (k % 5 === 0) toast(`Loading photos… ${k} of ${map.length}`);
+      const x = map[k] || {}, t = L.photoTarget(S, x), f = files.find(y => base(y.name) === base(String(x.file || ''))), key = t && [t.itemId, t.unit, t.issueId].join('/');
+      if (!t) { n.lost++; continue; } if (!f) { n.bad++; continue; }
+      const now = L.photoOf(S, t).on.photo; if (used.has(key)) { n.had++; continue; }
+      if (now) { const r = await fetch(photoUrl(now, true), { cache: 'no-store' }).catch(() => null); if (!r || (!r.ok && r.status !== 404)) return { ...n, error: 'The connection dropped. Load the file again to carry on.' }; if (r.ok) { n.had++; continue; } } // a restored backup can name a photo that isn't here
+      const p = await shrink(new Blob([f.bytes])); if (p.error) { n.bad++; continue; }
+      if (f.bytes[0] === 0xff && f.bytes[1] === 0xd8 && f.bytes.length < 440000 && !/Exif/.test(new TextDecoder('latin1').decode(f.bytes.subarray(0, 65536)))) p.data = await b64(f.bytes); // as Hitch made it: keep it exactly, rather than squeezing it again
+      const r = await api('/api/photos', { ...t, ...p, hold: true, today: todayStr() }); if (!r.ok) { const e = await flush(); return { ...n, error: e || r.error }; }
+      used.add(key); held.push({ ...t, id: r.id }); if (held.length === 25) { const e = await flush(); if (e) return { ...n, error: e }; }
+    }
+    const e = await flush(); return e ? { ...n, error: e } : n;
   }
   async function refresh() {
     if (!me || busy) return;
@@ -1660,7 +1681,7 @@
     ${isAdmin() && !demoMode ? backupsCard() : ''}
     <h3>Data</h3><div class="card"><p class="small muted" style="margin-top:0">Shared by everyone in the group and saved on the server. Backups are a good habit.</p>
       ${isAdmin() ? '<div class="row" style="margin-bottom:.5rem"><button class="pri" data-act="goimport">📥 Import items from a spreadsheet</button><span class="small muted">Asset Tiger, Excel or CSV</span></div>' : ''}
-      <div class="row">${isAdmin() ? '<button data-act="export">⬇ Export backup (JSON)</button><button data-act="import">⬆ Import backup</button>' : ''}<button data-act="csv">⬇ Items list (CSV)</button>${isAdmin() && allPhotos().length ? `<button data-act="photozip">⬇ All photos (${allPhotos().length})</button>` : ''}<button data-act="print">🖨 Print</button></div><input type="file" id="file" accept=".json" hidden></div>
+      <div class="row">${isAdmin() ? '<button data-act="export">⬇ Export backup (JSON)</button><button data-act="import">⬆ Import backup</button>' : ''}<button data-act="csv">⬇ Items list (CSV)</button>${isAdmin() && allPhotos().length ? `<button data-act="photozip">⬇ All photos (${allPhotos().length})</button>` : ''}${isAdmin() && !demoMode ? '<button data-act="photoload">⬆ Load photos</button>' : ''}<button data-act="print">🖨 Print</button></div><input type="file" id="file" accept=".json" hidden></div>
     ${isAdmin() && demoMode ? '<div class="card"><div class="row"><span class="sp small muted">Put the demo back to the example data.</span><button class="dng" data-act="demoreset">Reset demo</button></div></div>' : ''}
     ${isAdmin() && !demoMode ? '<div class="card"><div class="row"><button data-act="demo">Load example data</button><span class="sp"></span><button class="dng" data-act="reset">Erase everything</button></div></div>' : ''}
     ${!can() ? '' : `<h3>Activity log</h3><div class="card small">${S.log.slice(0, 60).map(l => `<div><span class="muted">${l.t}</span> ${esc(l.msg)}${l.who ? ` <span class="muted">– ${esc(l.who)}</span>` : ''}</div>`).join('') || '<span class="muted">Empty.</span>'}</div>`}`;
@@ -1878,11 +1899,15 @@
     photodel: async e => { if (!await ask('Remove this photo? It can\'t be undone.', 'Remove')) return; const r = await sendPhoto({ itemId: e.item, unit: e.unit, issueId: e.issue }, { remove: true }); toast(r.ok ? 'Photo removed' : r.error); if (r.ok) reopen(e); },
     photoview: e => { const d = document.createElement('dialog'); d.className = 'bigphoto'; d.innerHTML = `<img src="${photoUrl(e.id)}" alt="Photo"><div class="row"><span class="sp"></span><button type="button">Close</button></div>`; d.onclick = () => d.close(); d.onclose = () => d.remove(); document.body.appendChild(d); d.showModal(); },
     photozip: async () => {
-      const list = allPhotos(), files = []; let bad = 0;
-      for (const p of list) { if (files.length % 10 === 0) toast(`Getting photos… ${files.length} of ${list.length}`); try { const r = await fetch(photoUrl(p.id)); if (!r.ok) throw 0; files.push({ name: p.name, bytes: new Uint8Array(await r.arrayBuffer()) }); } catch (x) { bad++; } }
+      const list = allPhotos(), files = [], map = []; let bad = 0;
+      for (const p of list) { if (files.length % 10 === 0) toast(`Getting photos… ${files.length} of ${list.length}`); try { const r = await fetch(photoUrl(p.id)); if (!r.ok) throw 0; files.push({ name: p.name, bytes: new Uint8Array(await r.arrayBuffer()) }); map.push({ file: p.name, ...p.of }); } catch (x) { bad++; } }
       if (!files.length) return toast('Could not get the photos. Check your internet and try again.');
+      files.push({ name: 'hitch-photos.json', bytes: new TextEncoder().encode(JSON.stringify({ about: 'Says which item each photo belongs to. Keep it in the ZIP so Hitch can load the photos back in.', photos: map }, null, 1)) });
       dl('hitch-photos-' + todayStr() + '.zip', L.zip(files), 'application/zip'); toast(bad ? `${bad} photo${bad === 1 ? '' : 's'} could not be downloaded` : 'Photos downloaded');
     },
+    photoload: () => { const f = document.createElement('input'); f.type = 'file'; f.accept = '.zip,application/zip'; f.onchange = async () => {
+      if (!f.files[0]) return; const r = await loadPhotos(f.files[0]), ph = k => `${k} photo${k === 1 ? '' : 's'}`;
+      dialog(`<h2>Load photos</h2>${r.error ? `<p style="color:#b3261e">${esc(r.error)}</p>` : ''}${r.done === undefined ? '' : `<p>✅ ${ph(r.done)} loaded.</p>${r.had ? `<p class="small muted">${ph(r.had)} skipped because the item already has one.</p>` : ''}${r.lost ? `<p class="small muted">${ph(r.lost)} skipped because the item or problem isn't in Hitch.</p>` : ''}${r.bad ? `<p class="small muted">${ph(r.bad)} missing from the ZIP or unreadable.</p>` : ''}`}<div class="row"><span class="sp"></span><button class="pri" data-close>Close</button></div>`); }; f.click(); },
     calform: e => calForm(e.id),
     gshide: () => { localStorage.setItem('gs-hide', '1'); render(); },
     chgroup: () => dialog(`<h2>Group name</h2><form><label>Name shown in the app, emails and printouts</label><input name="group" value="${esc(groupName)}" maxlength="60" required><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save</button></div></form>`, async d => { const r = await api('/api/admin', { action: 'setGroup', group: d.group }); if (r.ok) { groupName = r.group; toast('Saved'); render(); } return r; }),

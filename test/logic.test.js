@@ -906,10 +906,23 @@ t('photos: leaders add to anything without one, but only some can change one', (
   assert(L.setPhoto(s, { itemId: it.id }, '', D).ok); assert(!('photo' in it)); assert(!L.setPhoto(s, { itemId: it.id }, '', D).ok);
   s.actorRole = 'leader'; s.actor = 'Lee'; const own = L.saveItem(s, { name: 'Mine', total: 1 }, D).item; assert(L.setPhoto(s, { itemId: own.id }, 'a', D).ok && L.setPhoto(s, { itemId: own.id }, 'b', D).ok);
 });
+t('photos loaded from a file find their item by id, then by name', () => {
+  const s = L.newState(), D = '2026-03-01', it = L.saveItem(s, { name: 'Dome', total: 2, tracked: true }, D).item, T = x => L.photoTarget(s, x);
+  assert.strictEqual(T({ itemId: it.id, item: 'Old name' }).itemId, it.id); assert.strictEqual(T({ itemId: 'zzz', item: ' dome ', unit: 2 }).unit, 2);
+  for (const x of [null, 5, {}, { itemId: 'zzz', item: 'Nope' }, { itemId: it.id, unit: 9 }, { itemId: it.id, issueId: 'x' }, { itemId: 'zzz', item: 'Dome', issueId: 'x' }]) assert.strictEqual(T(x), null);
+  assert.strictEqual(L.setPhotos(s, [[{ itemId: it.id }, 'a'], [{ itemId: it.id, unit: 1 }, 'b'], [{ itemId: 'gone' }, 'c']], D).done, 2); assert(it.photo === 'a' && it.units[1].photo === 'b'); assert(!L.setPhotos(s, [[{ itemId: 'gone' }, 'c']], D).ok);
+});
 t('the photo download is a proper zip', () => {
   const fs = require('fs'), f = require('path').join(require('os').tmpdir(), 'hitch-zip-' + process.pid + '.zip');
   fs.writeFileSync(f, L.zip([{ name: 'Tent – #1.jpg', bytes: new Uint8Array([1, 2, 3]) }, { name: 'b.jpg', bytes: Buffer.from('hello') }]));
   const out = require('child_process').execFileSync('python3', ['-c', 'import zipfile,sys;z=zipfile.ZipFile(sys.argv[1]);print(z.testzip(),[(n,len(z.read(n))) for n in z.namelist()])', f], { encoding: 'utf8', env: Object.assign({}, process.env, { PYTHONIOENCODING: 'utf-8' }) }); fs.unlinkSync(f);
   assert.strictEqual(out.trim(), "None [('Tent – #1.jpg', 3), ('b.jpg', 5)]");
 });
-console.log(n + ' tests passed');
+(async () => { // a zip is read back, including one made by another program
+  const f = [{ name: 'Tent – #1.jpg', bytes: new Uint8Array([1, 2, 3]) }, { name: 'hitch-photos.json', bytes: new TextEncoder().encode('{}') }], same = async z => (await L.unzip(new Uint8Array(z))).map(x => [x.name, Buffer.from(x.bytes).toString()]);
+  assert.deepStrictEqual(await same(L.zip(f)), f.map(x => [x.name, Buffer.from(x.bytes).toString()]));
+  const other = require('child_process').execFileSync('python3', ['-c', 'import zipfile,sys,io;b=io.BytesIO();z=zipfile.ZipFile(b,"w",zipfile.ZIP_DEFLATED);z.writestr("photos/","");z.writestr("photos/a.txt","hello "*500);z.writestr("__MACOSX/a","x");z.close();sys.stdout.buffer.write(b.getvalue())']);
+  assert.deepStrictEqual(await same(other), [['photos/a.txt', 'hello '.repeat(500)]]); assert.strictEqual(await L.unzip(new Uint8Array(100)), null); assert.strictEqual(await L.unzip(new Uint8Array(0)), null); assert.strictEqual(await L.unzip(L.zip(f).slice(60)), null);
+  console.log('ok - zips are read back, and broken ones are refused'); n++;
+  console.log(n + ' tests passed');
+})().catch(e => { console.error('FAIL', e); process.exit(1); });

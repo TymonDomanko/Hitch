@@ -1146,6 +1146,18 @@
     if (id) p.on.photo = id; else delete p.on.photo;
     log(s, `${id ? (had ? 'Changed the' : 'Added a') : 'Removed the'} photo of ${p.is ? 'a problem with ' : ''}${name}`, today); return { ok: true };
   }
+  // Many at once, when a photo ZIP is loaded (admins): [[what it is of, photo id], ...]
+  function setPhotos(s, list, today) {
+    let done = 0; for (const [t, id] of list) { const p = photoOf(s, t); if (!p) continue; if (p.n) { p.it.units = p.it.units || {}; p.it.units[p.n] = p.on; } p.on.photo = id; done++; }
+    if (!done) return { ok: false, error: 'None of those items exist any more.' };
+    log(s, `Loaded ${done} photo${done === 1 ? '' : 's'} from a file`, today); return { ok: true, done };
+  }
+  // Finds what a line of a ZIP's index is of: by id, or by the item's name if it was added again or this is another Hitch.
+  function photoTarget(s, x) {
+    if (!x || typeof x !== 'object') return null; const nm = String(x.item || '').trim().toLowerCase(), unit = parseInt(x.unit, 10) || 0;
+    const it = s.items.find(i => i.id === x.itemId) || (!x.issueId && nm && s.items.find(i => i.name.trim().toLowerCase() === nm)); if (!it) return null;
+    const t = { itemId: it.id, unit, issueId: String(x.issueId || '') }; return photoOf(s, t) ? t : null;
+  }
   function saveUnit(s, itemId, n, d, today) {
     const it = s.items.find(i => i.id === itemId); n = parseInt(n, 10);
     if (!unitOk(it, n)) return { ok: false, error: 'That item is not tracked one by one, or that number does not exist.' };
@@ -1458,6 +1470,21 @@
     const e = new DataView(new ArrayBuffer(22)); e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, dirLen, true); e.setUint32(16, at, true);
     const all = parts.concat(dir, new Uint8Array(e.buffer)), out = new Uint8Array(at + dirLen + 22); let p = 0; for (const x of all) { out.set(x, p); p += x.length; } return out;
   }
+  // Reads a .zip back to [{ name, bytes }], also one that was unpacked and zipped again on a computer. Null if it isn't a zip.
+  async function unzip(b) {
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength), out = []; let e = b.length - 22; while (e >= 0 && e > b.length - 66000 && v.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0 || v.getUint32(e, true) !== 0x06054b50) return null;
+    try {
+      for (let k = v.getUint16(e + 10, true), p = v.getUint32(e + 16, true); k > 0; k--) {
+        if (v.getUint32(p, true) !== 0x02014b50) return null;
+        const how = v.getUint16(p + 10, true), size = v.getUint32(p + 20, true), nl = v.getUint16(p + 28, true), at = v.getUint32(p + 42, true), name = new TextDecoder().decode(b.subarray(p + 46, p + 46 + nl));
+        const from = at + 30 + v.getUint16(at + 26, true) + v.getUint16(at + 28, true), raw = b.subarray(from, from + size); p += 46 + nl + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+        if (name.endsWith('/') || name.startsWith('__MACOSX/')) continue;
+        if (how === 0) out.push({ name, bytes: raw }); else if (how === 8) out.push({ name, bytes: new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()) });
+      }
+    } catch (x) { return null; }
+    return out;
+  }
   // The demo's pretend hall calendar: two weekly hirers and a one-off
   function demoCalendar(today) {
     const events = [], add = (d, t, h, he, l) => events.push({ t, s: d, e: d, h, he, l });
@@ -1466,7 +1493,7 @@
     return { calendar: { id: 'demo', name: 'Hall bookings', color: 1 }, events };
   }
 
-  const api = { VERSION, zip, photoOf, mayPhoto, setPhoto, demoCalendar, trackUpdate, updateDue, mayEditItem, mayMaintain, forViewer, cameraScan, setCameraScan, stocktakeBlock, stocktakeOverlaps, saveStocktake, deleteStocktake, openStocktake, countStock, stocktakeReport, finishStocktake, repeatDates, cancelSeries, unitProblem, setRepairCost, repairCost, repairReport, importItems, renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, maxBookable, checklistLines, toISO, parse, addDays, diffDays, newState, oos, available, stock,
+  const api = { VERSION, zip, unzip, setPhotos, photoTarget, photoOf, mayPhoto, setPhoto, demoCalendar, trackUpdate, updateDue, mayEditItem, mayMaintain, forViewer, cameraScan, setCameraScan, stocktakeBlock, stocktakeOverlaps, saveStocktake, deleteStocktake, openStocktake, countStock, stocktakeReport, finishStocktake, repeatDates, cancelSeries, unitProblem, setRepairCost, repairCost, repairReport, importItems, renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, maxBookable, checklistLines, toISO, parse, addDays, diffDays, newState, oos, available, stock,
     overdueReminder, taskDue, maintenanceList, alerts, saveItem, deleteItem, createBooking, createBookings, cancelBooking, editBooking, checkOut, checkOutMany, returnMany,
     returnBooking, reportIssue, resolveIssue, setIssueFunctional, addTask, deleteTask, completeTask,
     savePatrol, deletePatrol, saveEvent, deleteEvent, saveEventPatrol, deleteEventPatrol, moveEventReturn, membersFor };

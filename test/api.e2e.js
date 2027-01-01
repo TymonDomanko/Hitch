@@ -269,6 +269,12 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
       const both = await Promise.all([1, 2, 3].map(k => leader('/api/photos', Object.assign({ itemId: id, unit: 2 }, d(k * 20))))); assert.strictEqual(both.filter(x => x.ok).length, 1); const win = find((await admin('/api/state'))).units[2].photo; assert.strictEqual((await raw(win)).status, 200); ok('three people adding a photo at once: one is kept');
       assert((await fetch(`${BASE}/cdn-cgi/handler/scheduled?cron=0+20+*+*+*`)).ok); await new Promise(res => setTimeout(res, 800)); assert.strictEqual((await raw(p2)).status, 200);
       const gone = await op(admin, 'deleteItem', id); assert((await fetch(`${BASE}/cdn-cgi/handler/scheduled?cron=0+20+*+*+*`)).ok); await new Promise(res => setTimeout(res, 800)); assert.strictEqual((await raw(p2)).status, 200); assert((await op(admin, 'restoreItem', gone.removed)).ok); ok('the nightly tidy keeps photos in use, and those of an item deleted today'); await op(admin, 'deleteItem', id);
+      { // loading a ZIP: pictures are held, then put on together
+        const a = (await op(admin, 'saveItem', { name: 'Zip A', total: 2, tracked: true })).item.id, h = async (t, k) => ({ ...t, id: (await admin('/api/photos', { ...t, ...d(k), hold: true })).id });
+        assert.strictEqual((await leader('/api/photos', { itemId: a, ...d(1), hold: true })).status, 403); const x = await h({ itemId: a }, 31), y = await h({ itemId: a, unit: 2 }, 33); assert.strictEqual((await leader('/api/photos', { attach: [x], today })).status, 403); assert(!(await op(admin, 'setPhotos', [[{ itemId: a }, x.id]])).ok);
+        assert(!(await admin('/api/photos', { attach: [{ itemId: a, id: y.id }], today })).ok); assert(!(await admin('/api/photos', { attach: [{ ...x, id: 'f'.repeat(24) }], today })).ok);
+        r = await admin('/api/photos', { attach: [x, y], today }); const i = r.state.items.find(q => q.id === a); assert(r.ok && r.done === 2 && i.photo === x.id && i.units[2].photo === y.id); const z = await h({ itemId: a }, 35); assert((await admin('/api/photos', { attach: [z], today })).ok); assert.strictEqual((await raw(x.id)).status, 404); assert.strictEqual((await raw(z.id)).status, 200); await op(admin, 'deleteItem', a); ok('photos from a file are put on together, by admins only');
+      }
       g.state = (await admin('/api/state')).state;
     }
     const n0 = g.state.items.length;

@@ -18,5 +18,11 @@ On a phone you can take a photo or choose one you already have. Tap any photo to
 - Photos are shrunk on your phone before they're sent, usually to 100–200 KB. This also removes hidden details such as where the photo was taken.
 - There's room for 1,500 photos.
 - Changing or removing a photo deletes the old one straight away. When an item is deleted, its photos are kept for 30 days in case it's restored.
-- **Backups don't include the pictures.** Restoring a backup on the same Hitch keeps the photos it still has. To keep your own copy, use **Settings → Data → ⬇ All photos** (admins), which downloads a ZIP with each photo named after its item. Hitch can't load that ZIP back in.
+- **Backups don't include the pictures.** Restoring a backup on the same Hitch keeps the photos it still has. Keep your own copy as well: see below.
 - If a phone "can't read that picture", take a new photo or save it as a JPEG first.
+
+## Keeping a copy, and loading it back (admins)
+- **Settings → Data → ⬇ All photos** downloads a ZIP with each photo named after its item, plus a small file called `hitch-photos.json` that says which item each one belongs to. Keep that file in the ZIP, and don't rename the photos.
+- **Settings → Data → ⬆ Load photos** puts them back. Anything that already has a photo is left alone, so it's safe to run again if it gets interrupted. Use a computer if there are a lot.
+- **Moving to a new Hitch, or starting again:** import the backup (JSON) first, then load the photos.
+- If an item was deleted and added again, its photo is matched by the item's name. Photos of problems only go back to the same problem.
