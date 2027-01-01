@@ -49,6 +49,7 @@ The other tests need a running server with a **fresh** database. Delete `.wrangl
 ## Backups and limits
 - A backup is taken **every night**: the last 30 are kept, plus one a month for a year. Download or restore them under **Settings → Automatic backups**.
 - They live in the same database as everything else, so also keep a copy elsewhere now and then: **Settings → Data → Export backup (JSON)**. Admins can import that file on the same screen.
+- Photos aren't included in backups. See [Photos](Photos).
 - All inventory is one JSON document (limit about 1.8 MB, years of use for a typical group; returned or cancelled bookings older than 2 years, and activity beyond the newest 500 entries, move to an archive you can search on the Bookings page).
 - Hitch needs a connection. The one exception is stocktake counts, which wait on the phone and are sent when the signal is back.
 - Passwords are PBKDF2-hashed, sessions are 30-day HttpOnly cookies, and repeated wrong passwords lock an account for 15 minutes.

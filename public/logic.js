@@ -1053,8 +1053,8 @@
     if (today === undefined) { today = functional; functional = false; }
     const it = s.items.find(i => i.id === itemId); qty = parseInt(qty, 10);
     if (!it || !(qty >= 1)) return { ok: false, error: 'Enter how many are affected.' };
-    it.issues.push({ id: uid(), qty, note: (note || '').trim(), date: today, resolved: false, functional: isFunc(functional) });
-    log(s, `${isFunc(functional) ? 'Needs maintenance (still usable)' : 'Issue reported'}: ${qty}× ${it.name}${note ? ' – ' + note : ''}`, today); return { ok: true };
+    const is = { id: uid(), qty, note: (note || '').trim(), date: today, resolved: false, functional: isFunc(functional), reporter: s.actor || '' }; it.issues.push(is);
+    log(s, `${isFunc(functional) ? 'Needs maintenance (still usable)' : 'Issue reported'}: ${qty}× ${it.name}${note ? ' – ' + note : ''}`, today); return { ok: true, issueId: is.id };
   }
   /* ---------- individually tracked units: "Bell tent #3" has its own QR code, issues and holder ---------- */
   const unitName = (it, n) => `${it.name} #${n}`;
@@ -1123,6 +1123,29 @@
     if (!changed) return { ok: false, error: 'No dates were changed.' };
     log(s, `Renewed rego for ${changed} unit${changed === 1 ? '' : 's'}`, today); return { ok: true, changed };
   }
+  /* Photos: what a photo is of is { itemId }, { itemId, unit } or { itemId, issueId }. The inventory only holds the photo's id. */
+  function photoOf(s, t) {
+    const it = s.items.find(i => i.id === (t || {}).itemId); if (!it) return null;
+    if (t.issueId) { const is = (it.issues || []).find(x => x.id === t.issueId); return is ? { it, is, on: is } : null; }
+    if (t.unit) { const n = parseInt(t.unit, 10); return unitOk(it, n) ? { it, n, on: (it.units || {})[n] || {} } : null; }
+    return { it, on: it };
+  }
+  // Leaders can add a photo to anything that has none. Changing or removing one is for admins, the leader who added the item,
+  // and for a problem's photo, whoever reported it or looks after repairs.
+  function mayPhoto(s, t, who = s.actor, role = s.actorRole) {
+    const p = photoOf(s, t); if (!p || role === 'viewer') return false;
+    if (!role || role === 'admin' || !p.on.photo) return true;
+    return p.is ? p.is.reporter === who || teamAccess(s, who).maintenance : mayEditItem(s, p.it, who, role);
+  }
+  function setPhoto(s, t, id, today) { // id '' removes it
+    const p = photoOf(s, t); if (!p) return { ok: false, error: 'That no longer exists.' };
+    if (!mayPhoto(s, t)) return { ok: false, error: 'It already has a photo. Ask an admin to change it.' };
+    if (!id && !p.on.photo) return { ok: false, error: 'There is no photo to remove.' };
+    const had = !!p.on.photo, name = p.n ? unitName(p.it, p.n) : p.it.name;
+    if (p.n) { p.it.units = p.it.units || {}; p.it.units[p.n] = p.on; }
+    if (id) p.on.photo = id; else delete p.on.photo;
+    log(s, `${id ? (had ? 'Changed the' : 'Added a') : 'Removed the'} photo of ${p.is ? 'a problem with ' : ''}${name}`, today); return { ok: true };
+  }
   function saveUnit(s, itemId, n, d, today) {
     const it = s.items.find(i => i.id === itemId); n = parseInt(n, 10);
     if (!unitOk(it, n)) return { ok: false, error: 'That item is not tracked one by one, or that number does not exist.' };
@@ -1134,7 +1157,7 @@
       if (v) dates[r] = v;
     }
     it.units = it.units || {};
-    const old = it.units[n] || {}, nu = { reg: String(d.reg || '').trim().slice(0, 40), serial: String(d.serial || '').trim().slice(0, 40), note: String(d.note || '').trim().slice(0, 200), dates };
+    const old = it.units[n] || {}, nu = { reg: String(d.reg || '').trim().slice(0, 40), serial: String(d.serial || '').trim().slice(0, 40), note: String(d.note || '').trim().slice(0, 200), dates }; if (old.photo) nu.photo = old.photo;
     const ch = []; // a short history of what changed (shown on the unit's page)
     if ((old.reg || '') !== nu.reg && (old.reg || nu.reg)) ch.push(`Rego/ID ${old.reg || '–'} → ${nu.reg || '–'}`);
     if ((old.serial || '') !== nu.serial && (old.serial || nu.serial)) ch.push(`VIN/serial ${old.serial || '–'} → ${nu.serial || '–'}`);
@@ -1195,8 +1218,8 @@
     note = String(note || '').trim(); if (!note) return { ok: false, error: "Say what's wrong." };
     const open = unitInfo(s, it, n).issues[0];
     if (open) return { ok: false, error: `${unitName(it, n)} already has a problem reported: ${open.note || 'no details'}.` };
-    it.issues.push({ id: uid(), qty: 1, unit: n, note: note.slice(0, 200), date: today, resolved: false, functional: isFunc(functional), by: s.actor || '' });
-    log(s, `${isFunc(functional) ? 'Needs maintenance (still usable)' : 'Issue reported'}: ${unitName(it, n)} – ${note}`, today); return { ok: true };
+    const is = { id: uid(), qty: 1, unit: n, note: note.slice(0, 200), date: today, resolved: false, functional: isFunc(functional), by: s.actor || '', reporter: s.actor || '' }; it.issues.push(is);
+    log(s, `${isFunc(functional) ? 'Needs maintenance (still usable)' : 'Issue reported'}: ${unitName(it, n)} – ${note}`, today); return { ok: true, issueId: is.id };
   }
   // Why this exact unit can't go out on this booking ('' if it can).
   function unitProblem(s, it, n, b, today) {
@@ -1406,10 +1429,13 @@
     saveTeam(s, { name: 'Boating team', members: ['Demo Leader'], maintenance: false }, t);
     saveTeam(s, { name: 'Maintenance crew', members: ['Demo Leader'], maintenance: true }, t);
     s.bookings.filter(b => b.status === 'booked').slice(0, 3).forEach(b => { b.createdBy = 'Demo Leader'; }); // so the demo leader's Home has something to show
+    // pictures (drawings that come with the app, as photos can't be added in the demo)
+    tent.photo = 'demo-tent'; stove.photo = 'demo-stove'; canoe.photo = 'demo-canoe'; trl.photo = 'demo-trailer'; dome.photo = 'demo-tent';
+    { const torn = tent.issues.find(x => !x.resolved && /torn/.test(x.note)); if (torn) torn.photo = 'demo-torn'; }
     return s;
   }
 
-  const VERSION = 68; // the same number as in sw.js (a test checks): change both with every release
+  const VERSION = 69; // the same number as in sw.js (a test checks): change both with every release
   // Is this copy behind the released version? `own` and `latest` are the numbers from public/sw.js. The nightly job keeps
   // the result; `since` is the day this version was first found to be behind, and starts again once the copy is updated.
   function trackUpdate(prev, own, latest, today) {
@@ -1419,6 +1445,19 @@
   // Admins are told after two days, so a copy that updates itself overnight never shows the notice.
   const updateDue = (u, today) => !!(u && u.since) && diffDays(u.since, today) >= 2;
 
+  // A plain .zip (nothing compressed: photos already are) from [{ name, bytes }]
+  function zip(files) {
+    const T = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+    const parts = [], dir = []; let at = 0, dirLen = 0;
+    for (const f of files) {
+      const name = new TextEncoder().encode(f.name); let c = 0xFFFFFFFF; for (const b of f.bytes) c = T[(c ^ b) & 255] ^ (c >>> 8); c = (c ^ 0xFFFFFFFF) >>> 0;
+      const head = (sig, extra) => { const h = new DataView(new ArrayBuffer(extra ? 46 : 30)), o = extra ? 2 : 0; h.setUint32(0, sig, true); if (extra) h.setUint16(4, 20, true); h.setUint16(4 + o, 20, true); h.setUint16(6 + o, 0x800, true); h.setUint16(12 + o, 33, true); // names in UTF-8; dated 1 Jan 1980
+        h.setUint32(14 + o, c, true); h.setUint32(18 + o, f.bytes.length, true); h.setUint32(22 + o, f.bytes.length, true); h.setUint16(26 + o, name.length, true); if (extra) h.setUint32(42, at, true); return new Uint8Array(h.buffer); };
+      parts.push(head(0x04034b50), name, f.bytes); dir.push(head(0x02014b50, true), name); at += 30 + name.length + f.bytes.length; dirLen += 46 + name.length;
+    }
+    const e = new DataView(new ArrayBuffer(22)); e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, dirLen, true); e.setUint32(16, at, true);
+    const all = parts.concat(dir, new Uint8Array(e.buffer)), out = new Uint8Array(at + dirLen + 22); let p = 0; for (const x of all) { out.set(x, p); p += x.length; } return out;
+  }
   // The demo's pretend hall calendar: two weekly hirers and a one-off
   function demoCalendar(today) {
     const events = [], add = (d, t, h, he, l) => events.push({ t, s: d, e: d, h, he, l });
@@ -1427,7 +1466,7 @@
     return { calendar: { id: 'demo', name: 'Hall bookings', color: 1 }, events };
   }
 
-  const api = { VERSION, demoCalendar, trackUpdate, updateDue, mayEditItem, mayMaintain, forViewer, cameraScan, setCameraScan, stocktakeBlock, stocktakeOverlaps, saveStocktake, deleteStocktake, openStocktake, countStock, stocktakeReport, finishStocktake, repeatDates, cancelSeries, unitProblem, setRepairCost, repairCost, repairReport, importItems, renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, maxBookable, checklistLines, toISO, parse, addDays, diffDays, newState, oos, available, stock,
+  const api = { VERSION, zip, photoOf, mayPhoto, setPhoto, demoCalendar, trackUpdate, updateDue, mayEditItem, mayMaintain, forViewer, cameraScan, setCameraScan, stocktakeBlock, stocktakeOverlaps, saveStocktake, deleteStocktake, openStocktake, countStock, stocktakeReport, finishStocktake, repeatDates, cancelSeries, unitProblem, setRepairCost, repairCost, repairReport, importItems, renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, maxBookable, checklistLines, toISO, parse, addDays, diffDays, newState, oos, available, stock,
     overdueReminder, taskDue, maintenanceList, alerts, saveItem, deleteItem, createBooking, createBookings, cancelBooking, editBooking, checkOut, checkOutMany, returnMany,
     returnBooking, reportIssue, resolveIssue, setIssueFunctional, addTask, deleteTask, completeTask,
     savePatrol, deletePatrol, saveEvent, deleteEvent, saveEventPatrol, deleteEventPatrol, moveEventReturn, membersFor };

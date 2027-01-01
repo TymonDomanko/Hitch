@@ -157,3 +157,8 @@ input[type=radio],input[type=checkbox]{width:auto!important;min-height:0!importa
 .dot{display:inline-block;width:.75rem;height:.75rem;border-radius:3px;background:var(--x);flex:none}
 .calt{display:inline-flex;align-items:center;gap:.35rem}.calt[aria-pressed=false]{opacity:.55;text-decoration:line-through}
 @media(max-width:700px){.cal .ev.ext{background:var(--x)}}
+/* photos */
+.thumb{width:3rem;height:3rem;object-fit:cover;border-radius:6px;flex:none;background:#eef1ef}.thumb.none{background:none}
+.photo{margin:.5rem 0}.photo>img{display:block;max-width:100%;max-height:15rem;border-radius:8px;cursor:zoom-in;background:#eef1ef}.photo>.row{margin-top:.3rem}.photo.sml>img{max-height:6rem;max-width:10rem}
+.photo.gone::before{content:"Photo not available";font-size:.85rem;color:#666}
+dialog.bigphoto{width:auto;max-width:96vw;margin:auto;padding:.6rem;border-radius:10px}.bigphoto img{display:block;max-width:100%;max-height:80vh;margin:auto;min-width:min(60vw,500px);object-fit:contain}.bigphoto .row{margin-top:.5rem}

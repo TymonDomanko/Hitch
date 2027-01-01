@@ -893,4 +893,23 @@ t('a copy that misses a release is noticed after two days', () => {
   u = L.trackUpdate(u, 67, 68, '2026-01-05'); assert(!L.updateDue(u, '2026-01-06')); // it did update, just not to the newest yet
   u = L.trackUpdate(u, 68, 68, '2026-01-06'); assert.strictEqual(u.since, ''); assert(!L.updateDue(null, '2026-01-06'));
 });
+t('photos: leaders add to anything without one, but only some can change one', () => {
+  const s = L.newState(), D = '2026-03-01'; const it = L.saveItem(s, { name: 'Dome', total: 2, tracked: true }, D).item;
+  Object.assign(s, { actor: 'Lee', actorRole: 'leader' });
+  assert(L.setPhoto(s, { itemId: it.id }, 'aaa', D).ok); assert.strictEqual(it.photo, 'aaa'); assert(!L.setPhoto(s, { itemId: it.id }, 'bbb', D).ok); assert(!L.setPhoto(s, { itemId: it.id }, '', D).ok);
+  assert(L.setPhoto(s, { itemId: it.id, unit: 2 }, 'u2', D).ok); assert(!L.setPhoto(s, { itemId: it.id, unit: 3 }, 'x', D).ok);
+  const r = L.reportUnitIssue(s, it.id, 1, 'Torn', D); assert(r.issueId); const t1 = { itemId: it.id, issueId: r.issueId };
+  assert(L.setPhoto(s, t1, 'i1', D).ok && L.setPhoto(s, t1, 'i2', D).ok); // the reporter can change it
+  s.actor = 'Sam'; assert(!L.setPhoto(s, t1, 'i3', D).ok); assert(!L.mayPhoto(s, t1, 'Vic', 'viewer'));
+  s.actor = 'Ada'; s.actorRole = 'admin'; assert(L.saveUnit(s, it.id, 2, { note: 'x', dates: {} }, D).ok); assert.strictEqual(it.units[2].photo, 'u2'); // editing details keeps it
+  assert(L.saveItem(s, { id: it.id, name: 'Dome', total: 2, tracked: true }, D).ok); assert.strictEqual(it.photo, 'aaa');
+  assert(L.setPhoto(s, { itemId: it.id }, '', D).ok); assert(!('photo' in it)); assert(!L.setPhoto(s, { itemId: it.id }, '', D).ok);
+  s.actorRole = 'leader'; s.actor = 'Lee'; const own = L.saveItem(s, { name: 'Mine', total: 1 }, D).item; assert(L.setPhoto(s, { itemId: own.id }, 'a', D).ok && L.setPhoto(s, { itemId: own.id }, 'b', D).ok);
+});
+t('the photo download is a proper zip', () => {
+  const fs = require('fs'), f = require('path').join(require('os').tmpdir(), 'hitch-zip-' + process.pid + '.zip');
+  fs.writeFileSync(f, L.zip([{ name: 'Tent – #1.jpg', bytes: new Uint8Array([1, 2, 3]) }, { name: 'b.jpg', bytes: Buffer.from('hello') }]));
+  const out = require('child_process').execFileSync('python3', ['-c', 'import zipfile,sys;z=zipfile.ZipFile(sys.argv[1]);print(z.testzip(),[(n,len(z.read(n))) for n in z.namelist()])', f], { encoding: 'utf8', env: Object.assign({}, process.env, { PYTHONIOENCODING: 'utf-8' }) }); fs.unlinkSync(f);
+  assert.strictEqual(out.trim(), "None [('Tent – #1.jpg', 3), ('b.jpg', 5)]");
+});
 console.log(n + ' tests passed');

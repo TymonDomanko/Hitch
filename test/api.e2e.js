@@ -254,6 +254,23 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
       assert.strictEqual((await client()('/api/calendars')).status, 401);
       assert((await admin('/api/admin', { action: 'calDelete', id: c.id })).ok); assert.deepStrictEqual(await list(admin), []); ok('a removed calendar is gone'); site.close();
     }
+    { // photos
+      const jpg = k => Buffer.from([0xff, 0xd8, 0xff, 0xe0, k, 1, 2, 3, 4, 5, 6]).toString('base64'), d = k => ({ data: jpg(k), thumb: jpg(k + 1), today });
+      const inv = await admin('/api/admin', { action: 'invite', role: 'leader' }), leader = client(); assert((await leader('/api/join', { code: inv.code, name: 'Pic Leader', email: 'pic@example.com', password: 'picture pass' })).ok);
+      const op = (who, op, ...args) => who('/api/op', { op, args, today }); r = await op(admin, 'saveItem', { name: 'Photo tent', total: 2, tracked: true }); const id = r.item.id, find = x => x.state.items.find(i => i.id === id);
+      const sess = (await fetch(BASE + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-requested-with': 'scout' }, body: JSON.stringify({ name: 'Pic Leader', password: 'picture pass' }) })).headers.get('set-cookie').split(';')[0], raw = (pid, c = sess) => fetch(BASE + '/api/photos/' + pid, { headers: { cookie: c } });
+      for (const bad of [{ data: 'PHN2Zz4=' }, { data: '/9j/<script>' }, { thumb: '' }, { data: '/9j/' + 'A'.repeat(700000) }]) assert(!(await admin('/api/photos', Object.assign({ itemId: id }, d(1), bad))).ok); ok('only small JPEGs are accepted');
+      assert.strictEqual((await viewer('/api/photos', Object.assign({ itemId: id }, d(1)))).status, 403); assert(!(await op(leader, 'setPhoto', { itemId: id }, 'a'.repeat(24))).ok); ok('viewers cannot add photos, and a made-up photo is refused');
+      r = await leader('/api/photos', Object.assign({ itemId: id }, d(1))); assert(r.ok, r.error); const p1 = find(r).photo; let f = await raw(p1); assert.strictEqual(f.headers.get('content-type'), 'image/jpeg'); assert.strictEqual(Buffer.from(await f.arrayBuffer()).toString('base64'), jpg(1)); assert.strictEqual(Buffer.from(await (await raw(p1 + '/small')).arrayBuffer()).toString('base64'), jpg(2));
+      assert.strictEqual((await raw(p1, 'x=1')).status, 401); ok('a leader adds a photo; signed-in people can see it, nobody else');
+      assert(!(await leader('/api/photos', Object.assign({ itemId: id }, d(5)))).ok); r = await admin('/api/photos', Object.assign({ itemId: id }, d(7))); const p2 = find(r).photo; assert.notStrictEqual(p1, p2); assert.strictEqual((await raw(p1)).status, 404); assert.strictEqual((await raw(p2)).status, 200); ok('only an admin can replace it, and the old picture is deleted');
+      r = await op(leader, 'reportUnitIssue', id, 1, 'Torn'); const q = await leader('/api/photos', Object.assign({ itemId: id, issueId: r.issueId }, d(9))); assert(q.ok && find(q).issues[0].photo); assert((await leader('/api/photos', Object.assign({ itemId: id, unit: 2 }, d(11)))).ok); ok('problems and numbered units have their own photos');
+      r = await admin('/api/photos', { itemId: id, unit: 2, remove: true, today }); assert(r.ok && !find(r).units[2].photo);
+      const both = await Promise.all([1, 2, 3].map(k => leader('/api/photos', Object.assign({ itemId: id, unit: 2 }, d(k * 20))))); assert.strictEqual(both.filter(x => x.ok).length, 1); const win = find((await admin('/api/state'))).units[2].photo; assert.strictEqual((await raw(win)).status, 200); ok('three people adding a photo at once: one is kept');
+      assert((await fetch(`${BASE}/cdn-cgi/handler/scheduled?cron=0+20+*+*+*`)).ok); await new Promise(res => setTimeout(res, 800)); assert.strictEqual((await raw(p2)).status, 200);
+      const gone = await op(admin, 'deleteItem', id); assert((await fetch(`${BASE}/cdn-cgi/handler/scheduled?cron=0+20+*+*+*`)).ok); await new Promise(res => setTimeout(res, 800)); assert.strictEqual((await raw(p2)).status, 200); assert((await op(admin, 'restoreItem', gone.removed)).ok); ok('the nightly tidy keeps photos in use, and those of an item deleted today'); await op(admin, 'deleteItem', id);
+      g.state = (await admin('/api/state')).state;
+    }
     const n0 = g.state.items.length;
     r = await admin('/api/op', { op: 'saveItem', args: [{ name: 'Temp thing', code: 'TT', total: 1 }], today }); assert(r.ok && r.state.items.length === n0 + 1);
     r = await admin('/api/admin', { action: 'backupRestore', id }); assert(r.ok);

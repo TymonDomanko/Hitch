@@ -20,7 +20,7 @@ const RANK = { viewer: 0, leader: 1, admin: 2 };
 // (Some ops are stricter than this inside logic.js: leaders only change items they added, and maintenance needs a maintenance team.)
 const OPS = {
   importItems: 'admin', renewRegos: 'admin', saveItem: 'leader', createBooking: 'leader', createBookings: 'leader', checkOutMany: 'leader', returnMany: 'leader', cancelBooking: 'leader', cancelSeries: 'leader', setRepairCost: 'leader', editBooking: 'leader', setResponsible: 'leader', saveUnit: 'leader', checkOut: 'leader', returnBooking: 'leader',
-  reportIssue: 'leader', reportUnitIssue: 'leader', setLevels: 'leader', moveState: 'leader', scanCheckOut: 'leader', resolveIssue: 'leader', setIssueFunctional: 'leader', addTask: 'leader', deleteTask: 'leader', completeTask: 'leader',
+  setPhoto: 'leader', reportIssue: 'leader', reportUnitIssue: 'leader', setLevels: 'leader', moveState: 'leader', scanCheckOut: 'leader', resolveIssue: 'leader', setIssueFunctional: 'leader', addTask: 'leader', deleteTask: 'leader', completeTask: 'leader',
   saveKit: 'leader', deleteKit: 'admin', savePatrol: 'leader', deletePatrol: 'leader', saveEvent: 'leader', deleteEvent: 'leader', saveEventPatrol: 'leader', moveEventReturn: 'leader', deleteEventPatrol: 'leader',
   deleteItem: 'admin', setReadyWarn: 'admin', setCameraScan: 'admin', setExpiryWarn: 'admin', saveTeam: 'admin', deleteTeam: 'admin', restoreItem: 'admin', undoCancel: 'leader', replaceState: 'admin', saveStocktake: 'admin', deleteStocktake: 'admin', finishStocktake: 'admin', countStock: 'admin',
 };
@@ -110,7 +110,7 @@ async function login(env, req, url, body) {
   return json({ ok: true }, 200, { 'set-cookie': await newSession(env, u.id, url) });
 }
 
-async function applyOp(env, user, op, args, today) {
+async function applyOp(env, user, op, args, today, saved) { // saved: run once the change is stored
   if (!(op in OPS)) return fail('Unknown action.');
   if (isDemo(env) && op === 'replaceState') return fail(DEMO_BLOCKED + ' Use Reset demo in Settings.', 403);
   if (RANK[user.role] < RANK[OPS[op]]) return fail('Your role does not allow that.', 403);
@@ -154,6 +154,7 @@ async function applyOp(env, user, op, args, today) {
     if (toArchive.length) { try { await env.DB.batch(toArchive.map(([k, ref, day, d]) => env.DB.prepare('INSERT OR IGNORE INTO archive (kind,ref,day,data) VALUES (?,?,?,?)').bind(k, ref, day, JSON.stringify(d)))); } catch (e) { console.error('archive', e); return fail('Could not save that just now. Please try again.', 503); } }
     const r = await env.DB.prepare('UPDATE state SET json=?, version=version+1 WHERE id=1 AND version=?').bind(out, row.version).run();
     if (r.meta.changes === 1) {
+      if (saved) await saved();
       return json(Object.assign({}, res, { ok: true, version: row.version + 1, state }));
     }
   }
@@ -435,6 +436,39 @@ async function icalResponse(env, token) {
   const body = L.icalFeed(state, { cats, today: localToday(cfg.tz), groupName: await group(env), label: f.label, stamp: new Date().toISOString().replace(/[-:]|\.\d+/g, '') });
   return new Response(body, { headers: { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'private, max-age=300', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex', 'content-disposition': 'inline; filename="hitch.ics"' } });
 }
+/* ---------- photos (shrunk to a small JPEG on the phone before they are sent) ---------- */
+const MAX_PHOTOS = 1500, PHOTO_MAX = 600000, THUMB_MAX = 40000, JPEG = /^\/9j\/[A-Za-z0-9+/]+={0,2}$/;
+async function getPhoto(env, id, small) {
+  const r = await env.DB.prepare(`SELECT ${small ? 'thumb' : 'data'} d FROM photos WHERE id=?`).bind(id).first();
+  if (!r) return fail('No such photo.', 404);
+  const s = atob(r.d), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
+  // a changed photo gets a new id, so a copy can be kept by the browser
+  return new Response(b, { headers: { 'content-type': 'image/jpeg', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'", 'cache-control': 'private, max-age=2592000, immutable' } });
+}
+async function savePhoto(env, user, body) {
+  if (isDemo(env)) return fail('Photos can\'t be added in the demo.', 403);
+  if (RANK[user.role] < RANK.leader) return fail('Your role does not allow that.', 403);
+  const t = { itemId: String(body.itemId || ''), unit: parseInt(body.unit, 10) || 0, issueId: String(body.issueId || '') }, ref = [t.itemId, t.unit, t.issueId].join('/').slice(0, 200), at = Date.now();
+  if (body.remove === true) return applyOp(env, user, 'setPhoto', [t, ''], body.today, () => env.DB.prepare('DELETE FROM photos WHERE ref=? AND at<=?').bind(ref, at).run());
+  const { data, thumb } = body;
+  if (typeof data !== 'string' || typeof thumb !== 'string' || data.length > PHOTO_MAX || thumb.length > THUMB_MAX || !JPEG.test(data) || !JPEG.test(thumb)) return fail('That photo could not be used. Try another one.');
+  if ((await env.DB.prepare('SELECT count(*) n FROM photos').first()).n >= MAX_PHOTOS) return fail('There is no room for more photos. Remove some old ones first.');
+  const id = rand(12); let ok = false;
+  await env.DB.prepare('INSERT INTO photos (id,ref,at,thumb,data) VALUES (?,?,?,?,?)').bind(id, ref, at, thumb, data).run();
+  try { return await applyOp(env, user, 'setPhoto', [t, id], body.today, async () => { ok = true; await env.DB.prepare('DELETE FROM photos WHERE ref=? AND id<>? AND at<=?').bind(ref, id, at).run(); }); }
+  finally { if (!ok) await env.DB.prepare('DELETE FROM photos WHERE id=?').bind(id).run(); }
+}
+// Every night: photos of deleted items are kept for 30 days, so undoing a delete or restoring a backup brings them back.
+async function tidyPhotos(env) {
+  const used = new Set((await env.DB.prepare('SELECT json FROM state WHERE id=1').first()).json.match(/(?<="photo":")[0-9a-f]{24}(?=")/g) || []), today = L.toISO(new Date()), todo = [];
+  for (const p of (await env.DB.prepare('SELECT id,lost FROM photos').all()).results) {
+    if (used.has(p.id)) { if (p.lost) todo.push(env.DB.prepare('UPDATE photos SET lost=NULL WHERE id=?').bind(p.id)); }
+    else if (!p.lost) todo.push(env.DB.prepare('UPDATE photos SET lost=? WHERE id=?').bind(today, p.id));
+    else if (p.lost < L.addDays(today, -30)) todo.push(env.DB.prepare('DELETE FROM photos WHERE id=?').bind(p.id));
+  }
+  if (todo.length) await env.DB.batch(todo);
+}
+
 /* ---------- other calendars: an admin adds a calendar's iCal link and its events show in Hitch (read-only) ---------- */
 // The links can be secret (Google's "secret address"), so they stay on the server: even admins only see which site they point to.
 const MAX_CALS = 8, CAL_COLORS = 6, CAL_FRESH = 15 * 60000, MAX_ICS = 3000000;
@@ -584,6 +618,9 @@ async function handle(req, env) {
     if (since === row.version) return json({ ok: true, unchanged: true, version: row.version });
     const st = JSON.parse(row.json); return json({ ok: true, version: row.version, state: user.role === 'viewer' ? L.forViewer(st) : st });
   }
+  const pic = /^\/api\/photos\/([0-9a-f]{24})(\/small)?$/.exec(path);
+  if (pic && req.method === 'GET') return getPhoto(env, pic[1], !!pic[2]);
+  if (path === '/api/photos' && req.method === 'POST') return savePhoto(env, user, body);
   if (path === '/api/calendars' && req.method === 'GET') return calendars(env, user, url.searchParams.get('id'));
   if (path === '/api/feeds' && req.method === 'POST') return feeds(env, user, body);
   if (path === '/api/people' && req.method === 'POST') { // names only, for choosing who is responsible
@@ -599,7 +636,10 @@ async function handle(req, env) {
     return json({ ok: true, email });
   }
   if (path === '/api/op' && req.method === 'POST' && !user.email) return fail('Add your email address first (you will be asked when the page reloads).', 403);
-  if (path === '/api/op' && req.method === 'POST') return applyOp(env, user, body.op, body.args, body.today);
+  if (path === '/api/op' && req.method === 'POST') {
+    if (body.op === 'setPhoto') return fail('Unknown action.'); // only through /api/photos, which stores the picture too
+    return applyOp(env, user, body.op, body.args, body.today);
+  }
   if (path === '/api/archive' && req.method === 'POST') {
     if (user.role === 'viewer') return fail('Your role does not allow that.', 403);
     const kind = body.kind === 'log' ? 'log' : 'booking', q = String(body.q || '').trim().toLowerCase().slice(0, 60);
@@ -636,5 +676,6 @@ export default {
   async scheduled(event, env, ctx) {
     if (isDemo(env)) { ctx.waitUntil(seedDemo(env).catch(e => console.error('demo reset', e))); return; } // the demo never sends mail
     ctx.waitUntil(runUpdateCheck(env, event.scheduledTime || Date.now()).catch(e => console.error('update check', e)));
+    ctx.waitUntil(tidyPhotos(env).catch(e => console.error('photos', e)));
     ctx.waitUntil(runBackup(env).catch(e => console.error('backup', e)).then(() => runDigest(env, false)).catch(e => console.error('digest', e)).then(() => runOverdue(env)).catch(e => console.error('overdue', e)).then(() => runStart(env)).catch(e => console.error('start', e)).then(() => runExpiry(env)).catch(e => console.error('expiry', e))); },
 };

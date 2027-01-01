@@ -30,6 +30,46 @@
     if (r.state) { S = r.state; version = r.version; render(); }
     return r;
   }
+  /* ---------- photos ---------- */
+  const photoUrl = (id, small) => /^demo-[a-z]+$/.test(id) ? id + '.svg' : /^[0-9a-f]{24}$/.test(id) ? 'api/photos/' + id + (small ? '/small' : '') : '';
+  const thumb = (id, label) => id ? `<img class="thumb" src="${photoUrl(id, true)}" alt="Photo of ${esc(label)}" loading="lazy">` : '';
+  // The photo with its buttons. t says what it is of: { itemId, unit, issueId }; back is the window to go back to afterwards.
+  function photoBox(t, back, label) {
+    const p = L.photoOf(S, t); if (!p) return ''; const id = p.on.photo, may = L.mayPhoto(S, t, me.name, me.role), at = `data-item="${esc(t.itemId)}" data-unit="${t.unit || ''}" data-issue="${t.issueId || ''}" data-back="${back || ''}"`;
+    if (!id) return may ? `<button class="sm" data-act="photoadd" ${at}>📷 Add photo</button>` : '';
+    return `<div class="photo${t.issueId ? ' sml' : ''}"><img src="${photoUrl(id, !!t.issueId)}" alt="Photo of ${esc(label)}" data-act="photoview" data-id="${esc(id)}" title="Tap to enlarge">${may ? `<div class="row"><button class="sm" data-act="photoadd" ${at}>Change photo</button><button class="sm" data-act="photodel" ${at}>Remove</button></div>` : ''}</div>`;
+  }
+  // Shrinks a picture in the browser. Drawing it again also leaves out anything hidden in the file, such as where it was taken.
+  async function shrink(file) {
+    let pic; try { pic = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { return { error: 'This device can\'t read that picture. Try a JPEG or PNG, or take a new photo.' }; }
+    const draw = (max, q) => { const k = Math.min(1, max / Math.max(pic.width, pic.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(pic.width * k)); c.height = Math.max(1, Math.round(pic.height * k));
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(pic, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q).split(',')[1]; };
+    let data = draw(1100, .72); for (const [m, q] of [[1000, .6], [800, .5]]) if (data.length > 260000) data = draw(m, q);
+    const small = draw(160, .7); pic.close(); return { data, thumb: small };
+  }
+  function pickPhoto() { // opens the phone's "take a photo or choose one"; gives null if nothing was picked
+    return new Promise(res => {
+      if (demoMode) { toast('Photos can\'t be added in the demo.'); return res(null); }
+      const old = $('#photopick'); if (old) old.remove();
+      const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.id = 'photopick'; f.hidden = true; document.body.appendChild(f);
+      f.onchange = async () => { const x = f.files[0]; f.remove(); if (!x) return res(null); const r = await shrink(x); if (r.error) { toast(r.error); return res(null); } res(r); };
+      f.oncancel = () => { f.remove(); res(null); }; f.click();
+    });
+  }
+  async function sendPhoto(t, p) { const r = await api('/api/photos', Object.assign({ today: todayStr() }, t, p)); if (r.state) { S = r.state; version = r.version; render(); } return r; }
+  // "Add a photo" inside a form: it is sent once the form itself has been saved
+  const pickRow = '<div class="row" id="pickrow" style="margin:.6rem 0"><button type="button" class="sm" id="pick">📷 Add a photo (optional)</button><img id="pickimg" class="thumb" alt="Chosen photo" hidden></div>';
+  function wirePick() {
+    const got = { p: null }; $('#pick').onclick = async () => { const p = await pickPhoto(), im = $('#pickimg'); if (!p || !im) return; got.p = p; im.src = 'data:image/jpeg;base64,' + p.thumb; im.hidden = false; $('#pick').textContent = '📷 Choose another'; };
+    return async t => { if (!got.p) return ''; const r = await sendPhoto(t, got.p); return r.ok ? '' : 'Saved, but not the photo: ' + r.error; };
+  }
+  document.addEventListener('error', e => { const i = e.target; if (i.matches && i.matches('img.thumb,.photo>img')) { const b = i.closest('.photo'); i.style.visibility = 'hidden'; if (b) { i.style.height = '0'; b.classList.add('gone'); } } }, true); // e.g. offline, or a backup from another Hitch
+  // Everything that has a photo, with a file name for the download
+  function allPhotos() {
+    const out = [], add = (id, name) => { if (/^[0-9a-f]{24}$/.test(id || '')) out.push({ id, name }); };
+    for (const i of S.items) { add(i.photo, i.name); Object.entries(i.units || {}).forEach(([n, u]) => add(u.photo, `${i.name} #${n}${u.reg ? ' ' + u.reg : ''}`)); (i.issues || []).forEach(x => add(x.photo, `${i.name}${x.unit ? ' #' + x.unit : ''} problem ${x.date}`)); }
+    const seen = {}; return out.map(x => { const b = x.name.replace(/[\\/:*?"<>|\x00-\x1f]+/g, '-').slice(0, 90).trim(), k = b.toLowerCase(); seen[k] = (seen[k] || 0) + 1; return { id: x.id, name: b + (seen[k] > 1 ? ` (${seen[k]})` : '') + '.jpg' }; });
+  }
   async function refresh() {
     if (!me || busy) return;
     const r = await api('/api/state?since=' + version);
@@ -66,6 +106,7 @@
     });
   }
   const item = id => S.items.find(i => i.id === id);
+  const reopen = d => d.back === 'item' ? itemDetail(d.item) : d.back ? unitDialog(d.item, +d.back) : 0; // show the window again with its new photo
   const borrowers = () => [...new Set(S.bookings.map(b => b.borrower))].sort();
 
   /* ---------- dialog helper ---------- */
@@ -931,8 +972,8 @@
     ${kitsCard()}
     ${(() => { const v = L.totalValue(S); return v.total || S.items.some(i => typeof i.value === 'number') ? `<div class="small muted" style="margin:.2rem 0 .5rem">💲 Equipment value: <b>${money(v.total)}</b>${v.missing ? ` · ${v.missing} item${v.missing === 1 ? ' has' : 's have'} no value entered` : ''}</div>` : ''; })()}
     <div class="row" style="margin-bottom:.5rem"><input id="q" class="sp" placeholder="Search name, code, asset ID, category, location…" value="${esc(q)}">${categories().length ? `<select id="catf" style="width:auto;max-width:11rem"><option value="">All categories</option>${categories().map(c => `<option ${catf === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="__none__" ${catf === '__none__' ? 'selected' : ''}>(none)</option></select>` : ''}<select id="isort" style="width:auto" title="How to order the list"><option value="name" ${isort === 'name' ? 'selected' : ''}>Sort: Name</option><option value="id" ${isort === 'id' ? 'selected' : ''}>Sort: ID</option></select>${isort === 'id' ? `<label style="display:flex;gap:.3rem;align-items:center;margin:0;color:inherit;white-space:nowrap"><input type="checkbox" id="iper" ${iper ? 'checked' : ''}> One line per ID</label>` : ''}</div>
-    ${isort === 'id' ? idList(xs) : xs.map(i => { const s = L.stock(i, S.bookings, t), p = n => (n / i.total * 100).toFixed(1) + '%';
-      return `<div class="card row" data-act="item" data-id="${i.id}" style="cursor:pointer"><div class="sp"><b>${esc(i.name)}</b> ${i.code ? `<span class="tag">${esc(i.code)}</span>` : ''}${i.checklistRequired ? ' <span class="tag amb">✔ checklist required</span>' : ''}${alsoTag(i)}${i.category ? ` <span class="muted small">${esc(i.category)}</span>` : ''}
+    ${isort === 'id' ? idList(xs) : xs.map((i, _, all) => { const s = L.stock(i, S.bookings, t), p = n => (n / i.total * 100).toFixed(1) + '%';
+      return `<div class="card row" data-act="item" data-id="${i.id}" style="cursor:pointer">${i.photo ? thumb(i.photo, i.name) : all.some(x => x.photo) ? '<span class="thumb none" aria-hidden="true"></span>' : ''}<div class="sp"><b>${esc(i.name)}</b> ${i.code ? `<span class="tag">${esc(i.code)}</span>` : ''}${i.checklistRequired ? ' <span class="tag amb">✔ checklist required</span>' : ''}${alsoTag(i)}${i.category ? ` <span class="muted small">${esc(i.category)}</span>` : ''}
         ${levelsLine(i)}<div class="small muted">${s.inStore} in store · ${s.out} out · ${s.oos} need repair${(i.issues || []).filter(x => !x.resolved && x.functional).reduce((n, x) => n + x.qty, 0) ? ` · <span class="tag amb">${(i.issues || []).filter(x => !x.resolved && x.functional).reduce((n, x) => n + x.qty, 0)} usable, needs maintenance</span>` : ''}${s.expired ? ` · <b style="color:#b3261e">${s.expired} rego expired</b>` : ''} · ${s.reserved} reserved${i.location ? ' · 📍 ' + esc(i.location) : ''}</div></div>
         <div style="width:160px"><div class="bar"><i class="b-in" style="width:${p(s.inStore)}"></i><i class="b-out" style="width:${p(s.out)}"></i><i class="b-bad" style="width:${p(s.oos + s.expired)}"></i></div><div class="small muted" style="text-align:right">of ${i.total}</div></div></div>`; }).join('') || '<p class="muted">No items.</p>'}
     <div class="small muted"><span class="tag grn">green</span> in store · <span class="tag blu">blue</span> out · <span class="tag red">red</span> needs repair</div>`;
@@ -977,14 +1018,16 @@
       <label>Checklist on return</label><select name="checklistMode"><option value="optional" ${i.checklistRequired ? '' : 'selected'}>Optional – shown as a reminder</option><option value="compulsory" ${i.checklistRequired ? 'selected' : ''}>Compulsory – every line must be marked pass or fail before a return can be confirmed</option></select>
       <label>Notes</label><textarea name="notes" rows="2">${esc(i.notes)}</textarea>
       </details>
+      ${id ? '' : pickRow}
       <div class="err"></div><div class="row">${id && isAdmin() ? '<button type="button" class="dng" id="delitem">Delete</button>' : ''}<span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save</button></div></form>`,
       async (d, f) => {
         d.id = id; d.noRego = d.kind === 'boat' && d.rego !== 'on';
         d.needs = [...f.querySelectorAll('.needrow')].filter(r => r.querySelector('.n-item').value).map(r => ({ itemId: r.querySelector('.n-item').value, per: r.querySelector('.n-per').value, both: r.querySelector('.n-both').checked }));
         if (d.kind && !d.noRego) { d.units = []; for (let m = 1; d['u' + m + '_reg'] !== undefined; m++) d.units.push({ reg: d['u' + m + '_reg'], serial: d['u' + m + '_vin'], dates: { 'Rego expiry': d['u' + m + '_exp'] || '' } }); }
         const r = await call('saveItem', d); if (!r.ok) return r;
-        toast('Saved'); return r;
+        toast((send && await send({ itemId: r.item.id })) || 'Saved'); return r;
       });
+    const send = id ? null : wirePick();
     const addNeed = () => { const h = document.createElement('div'); h.innerHTML = needRow(id, null); $('#needs').appendChild(h.firstElementChild); };
     $('#addneed').onclick = addNeed;
     { const ks = $('#dlg select[name=kind]'), rg = $('#dlg input[name=rego]'), tk = $('#dlg input[name=tracked]'), tot = $('#dlg input[name=total]'), box = $('#vehunits');
@@ -1018,7 +1061,7 @@
     const bs = S.bookings.filter(b => b.itemId === id && (b.status === 'out' || b.status === 'booked')).sort((a, b) => a.start.localeCompare(b.start));
     dialog(`<div class="row"><h2 class="sp">${esc(i.name)} ${i.code ? `<span class="tag">${esc(i.code)}</span>` : ''}</h2>${canEditItem(i) ? `<button data-act="edititem" data-id="${id}">Edit</button>` : ''}</div>
       <div class="grid"><div class="stat"><b>${s.total}</b><span>owned</span></div><div class="stat"><b>${s.inStore}</b><span>in store</span></div><div class="stat"><b>${s.out}</b><span>out</span></div><div class="stat"><b>${s.oos}</b><span>need repair</span></div>${s.expired ? `<div class="stat"><b>${s.expired}</b><span>rego expired</span></div>` : ''}</div>
-      ${worthLine(i)}${levelsLine(i)}${hasStates(i) && can() ? `<div class="row"><button class="sm" data-act="movestate" data-id="${id}">🔄 Change state</button><button class="sm" data-act="setlevels" data-id="${id}">🔢 Count what's in store</button></div>` : ''}
+      ${photoBox({ itemId: id }, 'item', i.name)}${worthLine(i)}${levelsLine(i)}${hasStates(i) && can() ? `<div class="row"><button class="sm" data-act="movestate" data-id="${id}">🔄 Change state</button><button class="sm" data-act="setlevels" data-id="${id}">🔢 Count what's in store</button></div>` : ''}
       ${unitsBlock(i)}
       <h3>Bookings</h3>${bs.map(bookingCard).join('') || '<p class="muted small">None active.</p>'}
       <div class="row"><button class="pri" data-act="newbooking" data-item="${id}">+ Book</button><button data-act="qrlabels" data-id="${id}">🏷 QR label${i.tracked ? 's' : ''}</button><span class="sp"></span></div>
@@ -1052,7 +1095,7 @@
     const rows = []; for (let n = 1; n <= i.total; n++) {
       const u = L.unitInfo(S, i, n);
       if (unitFilter === 'attn' && i.total > 6 && u.state !== 'oos' && !expTag(i, n)) continue;
-      rows.push(`<div class="card row" data-act="unit" data-item="${i.id}" data-n="${n}" style="cursor:pointer;padding:.4rem .7rem;margin:.25rem 0"><b class="sp">#${n}${unitSub(i, n)}</b>${expTag(i, n)}${u.state === 'oos' ? `<span class="tag red">🔧 ${esc(u.issues[0].note || 'out of service')}</span>` : u.state === 'out' ? `<span class="tag blu">out – ${esc(u.held.borrower)} (back ${fd(u.held.end)})</span>` : '<span class="tag grn">in store</span>'}</div>`);
+      rows.push(`<div class="card row" data-act="unit" data-item="${i.id}" data-n="${n}" style="cursor:pointer;padding:.4rem .7rem;margin:.25rem 0">${thumb(((i.units || {})[n] || {}).photo, L.unitName(i, n))}<b class="sp">#${n}${unitSub(i, n)}</b>${expTag(i, n)}${u.state === 'oos' ? `<span class="tag red">🔧 ${esc(u.issues[0].note || 'out of service')}</span>` : u.state === 'out' ? `<span class="tag blu">out – ${esc(u.held.borrower)} (back ${fd(u.held.end)})</span>` : '<span class="tag grn">in store</span>'}</div>`);
     }
     const chips = i.total > 6 ? `<div class="tabs">${[['', 'All'], ['attn', 'Needs attention']].map(([k, n]) => `<button class="sm ${unitFilter === k ? 'on' : ''}" data-act="unitfilter" data-v="${k}" data-id="${i.id}">${n}</button>`).join('')}</div>` : '';
     return `<h3>Each one <span class="small muted">(tap one for its page, scan its QR code to open it on a phone)</span></h3>${chips}${rows.join('') || '<div class="card muted">Nothing needs attention. 🎉</div>'}`;
@@ -1101,8 +1144,9 @@
     const cands = S.bookings.filter(b => b.itemId === it.id && (b.units || []).length < b.qty && !(b.units || []).includes(n)
       && ((b.status === 'booked' && b.end >= t && b.start <= L.addDays(t, prefs.soonDays)) || b.status === 'out'));
     dialog(`<div class="row"><h2 class="sp">${esc(L.unitName(it, n))}</h2>${tag}</div>${it.code ? `<div class="small muted">${esc(it.code)}</div>` : ''}
+      ${photoBox(it.total > 1 ? { itemId, unit: n } : { itemId }, n, L.unitName(it, n))}${it.total > 1 && !((it.units || {})[n] || {}).photo && it.photo ? `<div class="photo sml"><img src="${photoUrl(it.photo)}" alt="Photo of ${esc(it.name)}" data-act="photoview" data-id="${esc(it.photo)}"><div class="small muted">All ${esc(it.name)}</div></div>` : ''}
       ${unitFacts(it, n)}${canEditItem(it) ? `<div class="row" style="margin:.3rem 0"><button class="sm" data-act="unitdetails" data-item="${it.id}" data-n="${n}">✎ Details &amp; dates</button></div>` : ''}
-      ${u.issues.map(x => `<div class="alert warn"><div class="sp"><div class="t">Problem: ${esc(x.note)} ${x.functional ? '<span class="tag amb">functional</span>' : '<span class="tag red">non-functional</span>'}</div><div class="d">reported ${fd(x.date)}${x.by ? ' by ' + esc(x.by) : ''}</div></div>${canMaint() ? `<button class="sm" data-act="togfn" data-n="${n}" data-item="${it.id}" data-id="${x.id}">${x.functional ? 'Mark non-functional' : 'Mark functional'}</button><button class="sm pri" data-act="resolve" data-item="${it.id}" data-id="${x.id}">Fixed</button>` : ''}</div>`).join('')}
+      ${u.issues.map(x => `<div class="alert warn"><div class="sp"><div class="t">Problem: ${esc(x.note)} ${x.functional ? '<span class="tag amb">functional</span>' : '<span class="tag red">non-functional</span>'}</div><div class="d">reported ${fd(x.date)}${x.by ? ' by ' + esc(x.by) : ''}</div>${photoBox({ itemId, issueId: x.id }, n, 'the problem')}</div>${canMaint() ? `<button class="sm" data-act="togfn" data-n="${n}" data-item="${it.id}" data-id="${x.id}">${x.functional ? 'Mark non-functional' : 'Mark functional'}</button><button class="sm pri" data-act="resolve" data-item="${it.id}" data-id="${x.id}">Fixed</button>` : ''}</div>`).join('')}
       ${editor && !u.issues.length ? `<div class="row" style="margin:.7rem 0"><button class="pri" data-act="unitissue" data-item="${it.id}" data-n="${n}">🔧 Report a problem</button></div>` : ''}
       ${u.held ? `<div class="card"><div class="small">With <b>${esc(u.held.borrower)}</b>, due back ${fd(u.held.end)}</div>${editor ? `<div class="row" style="margin-top:.4rem"><button class="sm pri" data-act="return" data-id="${u.held.id}">↩ Return</button></div>` : ''}</div>` : ''}
       ${editor && !u.issues.length && !u.held ? cands.map(b => `<div class="card"><div class="small"><b>${esc(b.borrower)}</b> – ${b.qty} × ${esc(it.name)}, ${fd(b.start)} → ${fd(b.end)}${(b.units || []).length ? ` · ${b.units.length} of ${b.qty} scanned` : ''}</div><div class="row" style="margin-top:.4rem"><button class="sm pri" data-act="unitco" data-booking="${b.id}" data-item="${it.id}" data-n="${n}">${b.status === 'booked' ? 'Check out for them' : 'Add to their checkout'}</button></div></div>`).join('') : ''}
@@ -1332,7 +1376,7 @@
   }
   function maintBlock(i) {
     const t = todayStr();
-    return `<h3>Maintenance</h3>${(i.issues || []).filter(x => !x.resolved).map(x => `<div class="alert warn"><div class="sp"><div class="t">${x.unit ? esc(L.unitName(i, x.unit)) : x.qty + '×'} needs repair ${x.functional ? '<span class="tag amb">functional</span>' : '<span class="tag red">non-functional</span>'}</div><div class="d">${esc(x.note)} · ${fd(x.date)}${x.by ? ' · returned by ' + esc(x.by) : ''}</div></div>${canMaint() ? `<button class="sm" data-act="togfn" data-item="${i.id}" data-id="${x.id}">${x.functional ? 'Mark non-functional' : 'Mark functional'}</button><button class="sm pri" data-act="resolve" data-item="${i.id}" data-id="${x.id}">Fixed</button>` : ''}</div>`).join('')}
+    return `<h3>Maintenance</h3>${(i.issues || []).filter(x => !x.resolved).map(x => `<div class="alert warn"><div class="sp"><div class="t">${x.unit ? esc(L.unitName(i, x.unit)) : x.qty + '×'} needs repair ${x.functional ? '<span class="tag amb">functional</span>' : '<span class="tag red">non-functional</span>'}</div><div class="d">${esc(x.note)} · ${fd(x.date)}${x.by ? ' · returned by ' + esc(x.by) : ''}</div>${photoBox({ itemId: i.id, issueId: x.id }, 'item', 'the problem')}</div>${canMaint() ? `<button class="sm" data-act="togfn" data-item="${i.id}" data-id="${x.id}">${x.functional ? 'Mark non-functional' : 'Mark functional'}</button><button class="sm pri" data-act="resolve" data-item="${i.id}" data-id="${x.id}">Fixed</button>` : ''}</div>`).join('')}
       ${(i.tasks || []).map(k => { const due = L.taskDue(k), od = due < t; return `<div class="card row"><div class="sp">🔧 ${esc(k.name)} <span class="small muted">every ${k.everyDays} days</span><div class="small ${od ? '' : 'muted'}">${od ? '<span class="tag red">overdue</span> ' : ''}due ${fd(due)} · last done ${k.lastDone ? fd(k.lastDone) : 'never'}</div></div>${canMaint() ? `<button class="sm pri" data-act="taskdone" data-item="${i.id}" data-id="${k.id}">Done</button><button class="sm dng" data-act="taskdel" data-item="${i.id}" data-id="${k.id}">✕</button>` : ''}</div>`; }).join('')}
       <div class="row">${canMaint() ? `<button class="sm" data-act="addtask" data-id="${i.id}">+ Regular maintenance task</button>` : ''}<button class="sm" data-act="issue" data-id="${i.id}">+ Report a problem</button></div>
       ${repairsBlock(i)}${(i.history || []).some(h => !h.issueId) ? `<h3>Maintenance history</h3><div class="small">${i.history.filter(h => !h.issueId).slice(0, 8).map(h => `<div><span class="muted">${fd(h.date)}</span> ${esc(h.text)}</div>`).join('')}</div>` : ''}`;
@@ -1345,7 +1389,7 @@
     return `<div class="row"><h2 class="sp">Maintenance</h2><button class="pri" data-act="addtask">+ Regular task</button></div>
     <h3>Needs attention (${need.length})</h3>
     ${need.map(m => m.kind === 'issue'
-      ? `<div class="alert warn"><div class="sp"><div class="t">${m.issue.unit ? esc(L.unitName(m.item, m.issue.unit)) : m.issue.qty + '× ' + esc(m.item.name)} – repair ${m.issue.functional ? '<span class="tag amb">functional</span>' : '<span class="tag red">non-functional</span>'}</div><div class="d">${esc(m.issue.note) || 'No details'} · reported ${fd(m.issue.date)}${m.issue.by ? ' · returned by ' + esc(m.issue.by) : ''}</div></div><button class="sm" data-act="togfn" data-item="${m.item.id}" data-id="${m.issue.id}">${m.issue.functional ? 'Mark non-functional' : 'Mark functional'}</button><button class="sm pri" data-act="resolve" data-item="${m.item.id}" data-id="${m.issue.id}">Mark fixed</button></div>`
+      ? `<div class="alert warn"><div class="sp"><div class="t">${m.issue.unit ? esc(L.unitName(m.item, m.issue.unit)) : m.issue.qty + '× ' + esc(m.item.name)} – repair ${m.issue.functional ? '<span class="tag amb">functional</span>' : '<span class="tag red">non-functional</span>'}</div><div class="d">${esc(m.issue.note) || 'No details'} · reported ${fd(m.issue.date)}${m.issue.by ? ' · returned by ' + esc(m.issue.by) : ''}</div>${photoBox({ itemId: m.item.id, issueId: m.issue.id }, '', 'the problem')}</div><button class="sm" data-act="togfn" data-item="${m.item.id}" data-id="${m.issue.id}">${m.issue.functional ? 'Mark non-functional' : 'Mark functional'}</button><button class="sm pri" data-act="resolve" data-item="${m.item.id}" data-id="${m.issue.id}">Mark fixed</button></div>`
       : `<div class="alert ${m.state === 'overdue' ? 'danger' : 'info'}"><div class="sp"><div class="t">${esc(m.item.name)}: ${esc(m.task.name)}</div><div class="d">${m.state === 'overdue' ? 'Overdue – was due' : 'Due'} ${fd(m.due)} (every ${m.task.everyDays} days)</div></div><button class="sm pri" data-act="taskdone" data-item="${m.item.id}" data-id="${m.task.id}">Done</button></div>`).join('') || '<div class="card">✅ Nothing needs maintenance.</div>'}
     <h3>All regular maintenance</h3>
     ${sched.length ? `<table><tr><th>Item</th><th>Task</th><th>Every</th><th>Last done</th><th>Next due</th></tr>${sched.map(m => `<tr><td>${esc(m.item.name)}</td><td>${esc(m.task.name)}</td><td>${m.task.everyDays}d</td><td>${m.task.lastDone ? fd(m.task.lastDone) : '–'}</td><td>${fd(m.due)} ${m.state === 'overdue' ? '<span class="tag red">overdue</span>' : m.state === 'due' ? '<span class="tag amb">soon</span>' : ''}</td></tr>`).join('')}</table>` : '<p class="muted">None set up. Examples: "Check pegs & guylines" every 90 days, "Test stove & hoses" every 180 days, "Check first aid kit expiry" every 30 days.</p>'}`;
@@ -1384,13 +1428,15 @@
   }
   function unitIssueForm(id, n) {
     const it = item(id);
-    dialog(`<h2>Report a problem – ${esc(L.unitName(it, n))}</h2><form><label>What's wrong?</label><input name="note" required><label>Can it still be used?</label><select name="fn"><option value="">Non-functional – out of service until fixed</option><option value="functional">Functional – needs maintenance but still usable</option></select><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Report</button></div></form>`,
-      async d => { const r = await call('reportUnitIssue', id, n, d.note, d.fn === 'functional'); if (r.ok) { toast('Reported – it is now on the maintenance list'); setTimeout(() => unitDialog(id, n), 0); } return r; });
+    dialog(`<h2>Report a problem – ${esc(L.unitName(it, n))}</h2><form><label>What's wrong?</label><input name="note" required><label>Can it still be used?</label><select name="fn"><option value="">Non-functional – out of service until fixed</option><option value="functional">Functional – needs maintenance but still usable</option></select>${pickRow}<div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Report</button></div></form>`,
+      async d => { const r = await call('reportUnitIssue', id, n, d.note, d.fn === 'functional'); if (r.ok) { toast((await send({ itemId: id, issueId: r.issueId })) || 'Reported – it is now on the maintenance list'); setTimeout(() => unitDialog(id, n), 0); } return r; });
+    const send = wirePick();
   }
   function issueForm(id) {
     dialog(`<h2>Report a problem</h2><form><div class="two"><div><label>How many affected</label><input type="number" name="qty" min="1" value="1"></div><div><label>What's wrong?</label><input name="note" required></div></div>
-      <label>Can it still be used?</label><select name="fn"><option value="">Non-functional – out of service until fixed</option><option value="functional">Functional – needs maintenance but still usable</option></select><div class="small muted">Non-functional units are taken out of service until marked fixed. Functional ones stay bookable but remain on the maintenance list.</div><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Report</button></div></form>`,
-      d => call('reportIssue', id, d.qty, d.note, d.fn === 'functional'));
+      <label>Can it still be used?</label><select name="fn"><option value="">Non-functional – out of service until fixed</option><option value="functional">Functional – needs maintenance but still usable</option></select><div class="small muted">Non-functional units are taken out of service until marked fixed. Functional ones stay bookable but remain on the maintenance list.</div>${pickRow}<div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Report</button></div></form>`,
+      async d => { const r = await call('reportIssue', id, d.qty, d.note, d.fn === 'functional'); if (r.ok) toast((await send({ itemId: id, issueId: r.issueId })) || 'Reported'); return r; });
+    const send = wirePick();
   }
 
   /* settings */
@@ -1614,7 +1660,7 @@
     ${isAdmin() && !demoMode ? backupsCard() : ''}
     <h3>Data</h3><div class="card"><p class="small muted" style="margin-top:0">Shared by everyone in the group and saved on the server. Backups are a good habit.</p>
       ${isAdmin() ? '<div class="row" style="margin-bottom:.5rem"><button class="pri" data-act="goimport">📥 Import items from a spreadsheet</button><span class="small muted">Asset Tiger, Excel or CSV</span></div>' : ''}
-      <div class="row">${isAdmin() ? '<button data-act="export">⬇ Export backup (JSON)</button><button data-act="import">⬆ Import backup</button>' : ''}<button data-act="csv">⬇ Items list (CSV)</button><button data-act="print">🖨 Print</button></div><input type="file" id="file" accept=".json" hidden></div>
+      <div class="row">${isAdmin() ? '<button data-act="export">⬇ Export backup (JSON)</button><button data-act="import">⬆ Import backup</button>' : ''}<button data-act="csv">⬇ Items list (CSV)</button>${isAdmin() && allPhotos().length ? `<button data-act="photozip">⬇ All photos (${allPhotos().length})</button>` : ''}<button data-act="print">🖨 Print</button></div><input type="file" id="file" accept=".json" hidden></div>
     ${isAdmin() && demoMode ? '<div class="card"><div class="row"><span class="sp small muted">Put the demo back to the example data.</span><button class="dng" data-act="demoreset">Reset demo</button></div></div>' : ''}
     ${isAdmin() && !demoMode ? '<div class="card"><div class="row"><button data-act="demo">Load example data</button><span class="sp"></span><button class="dng" data-act="reset">Erase everything</button></div></div>' : ''}
     ${!can() ? '' : `<h3>Activity log</h3><div class="card small">${S.log.slice(0, 60).map(l => `<div><span class="muted">${l.t}</span> ${esc(l.msg)}${l.who ? ` <span class="muted">– ${esc(l.who)}</span>` : ''}</div>`).join('') || '<span class="muted">Empty.</span>'}</div>`}`;
@@ -1623,7 +1669,7 @@
   function backupsCard() {
     if (!bkData) { loadBackups(); return '<h3>Automatic backups</h3><div class="card muted small">Loading…</div>'; }
     const kind = { auto: 'Nightly', monthly: 'Monthly (kept a year)', manual: 'Manual', restore: 'Before a restore' };
-    return `<h3>Automatic backups</h3><div class="card"><p class="small muted" style="margin-top:0">A copy of all items, bookings and settings is saved every night (the last 30 are kept), plus one a month for a year. People's accounts are not included. Returned bookings older than 2 years move to the Archive (Bookings page), so nothing is lost.</p>
+    return `<h3>Automatic backups</h3><div class="card"><p class="small muted" style="margin-top:0">A copy of all items, bookings and settings is saved every night (the last 30 are kept), plus one a month for a year. People's accounts and photos are not included (download photos under Data). Returned bookings older than 2 years move to the Archive (Bookings page), so nothing is lost.</p>
       ${bkData.map(b => `<div class="row" style="padding:.25rem 0;border-top:1px solid #eee"><span class="sp small"><b>${esc(b.taken)}</b> · ${kind[b.kind] || b.kind} · ${Math.max(1, Math.round(b.size / 1024))} KB</span><button class="sm" data-act="bkdl" data-id="${b.id}">Download</button><button class="sm dng" data-act="bkrestore" data-id="${b.id}">Restore</button></div>`).join('') || '<div class="small muted">No backups yet. The first one is taken tonight.</div>'}
       <div class="row" style="margin-top:.6rem"><button data-act="bknow">Back up now</button></div></div>`;
   }
@@ -1828,6 +1874,15 @@
     tourback: () => { tour.i = Math.max(0, tour.i - 1); tourShow(); },
     tourend: () => { tour = null; localStorage.setItem('tour-done', '1'); tourShow(); view = 'dashboard'; render(); },
     updhide: () => { localStorage.setItem('upd-hide', String(admData.update.latest)); render(); },
+    photoadd: async e => { const p = await pickPhoto(); if (!p) return; toast('Saving photo…'); const r = await sendPhoto({ itemId: e.item, unit: e.unit, issueId: e.issue }, p); toast(r.ok ? 'Photo saved' : r.error); if (r.ok) reopen(e); },
+    photodel: async e => { if (!await ask('Remove this photo? It can\'t be undone.', 'Remove')) return; const r = await sendPhoto({ itemId: e.item, unit: e.unit, issueId: e.issue }, { remove: true }); toast(r.ok ? 'Photo removed' : r.error); if (r.ok) reopen(e); },
+    photoview: e => { const d = document.createElement('dialog'); d.className = 'bigphoto'; d.innerHTML = `<img src="${photoUrl(e.id)}" alt="Photo"><div class="row"><span class="sp"></span><button type="button">Close</button></div>`; d.onclick = () => d.close(); d.onclose = () => d.remove(); document.body.appendChild(d); d.showModal(); },
+    photozip: async () => {
+      const list = allPhotos(), files = []; let bad = 0;
+      for (const p of list) { if (files.length % 10 === 0) toast(`Getting photos… ${files.length} of ${list.length}`); try { const r = await fetch(photoUrl(p.id)); if (!r.ok) throw 0; files.push({ name: p.name, bytes: new Uint8Array(await r.arrayBuffer()) }); } catch (x) { bad++; } }
+      if (!files.length) return toast('Could not get the photos. Check your internet and try again.');
+      dl('hitch-photos-' + todayStr() + '.zip', L.zip(files), 'application/zip'); toast(bad ? `${bad} photo${bad === 1 ? '' : 's'} could not be downloaded` : 'Photos downloaded');
+    },
     calform: e => calForm(e.id),
     gshide: () => { localStorage.setItem('gs-hide', '1'); render(); },
     chgroup: () => dialog(`<h2>Group name</h2><form><label>Name shown in the app, emails and printouts</label><input name="group" value="${esc(groupName)}" maxlength="60" required><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save</button></div></form>`, async d => { const r = await api('/api/admin', { action: 'setGroup', group: d.group }); if (r.ok) { groupName = r.group; toast('Saved'); render(); } return r; }),
