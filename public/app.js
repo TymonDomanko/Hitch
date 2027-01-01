@@ -999,6 +999,28 @@
         <div style="width:160px"><div class="bar"><i class="b-in" style="width:${p(s.inStore)}"></i><i class="b-out" style="width:${p(s.out)}"></i><i class="b-bad" style="width:${p(s.oos + s.expired)}"></i></div><div class="small muted" style="text-align:right">of ${i.total}</div></div></div>`; }).join('') || '<p class="muted">No items.</p>'}
     <div class="small muted"><span class="tag grn">green</span> in store · <span class="tag blu">blue</span> out · <span class="tag red">red</span> needs repair</div>`;
   }
+  /* Suggestions under a text box (data-sug="category" or "location"): what other items already use, once typing starts.
+     Our own list, as the browser's built-in one doesn't show reliably on phones. */
+  const sugClose = () => document.querySelectorAll('.sug').forEach(x => { const i = x.previousElementSibling; if (i) i.setAttribute('aria-expanded', 'false'); x.remove(); });
+  const sugPick = li => { const i = li.parentElement.previousElementSibling; i.value = li.textContent; sugClose(); i.focus(); };
+  document.addEventListener('input', e => {
+    const i = e.target, key = i.dataset && i.dataset.sug; if (!key) return; sugClose();
+    const v = i.value.trim().toLowerCase(); if (!v) return; const seen = new Map(), at = x => x.toLowerCase().indexOf(v);
+    for (const it of S.items) { const x = (it[key] || '').trim(); if (x && !seen.has(x.toLowerCase())) seen.set(x.toLowerCase(), x); }
+    const xs = [...seen.values()].filter(x => at(x) >= 0 && x !== i.value.trim()).sort((p, r) => !!at(p) - !!at(r) || p.localeCompare(r)).slice(0, 6); if (!xs.length) return; // those starting with it come first
+    i.parentElement.classList.add('sugbox'); i.setAttribute('role', 'combobox'); i.setAttribute('aria-expanded', 'true'); i.setAttribute('aria-controls', 'suglist');
+    const ul = document.createElement('ul'); ul.className = 'sug'; ul.id = 'suglist'; ul.setAttribute('role', 'listbox'); ul.innerHTML = xs.map((x, k) => `<li role="option" id="sug${k}">${esc(x)}</li>`).join(''); i.after(ul);
+  });
+  document.addEventListener('mousedown', e => { if (e.target.closest('.sug')) e.preventDefault(); }); // keep the box focused, so the list is still there for the tap
+  document.addEventListener('click', e => { const li = e.target.closest('.sug li'); if (li) sugPick(li); });
+  document.addEventListener('focusout', e => { if (e.target.dataset && e.target.dataset.sug) sugClose(); });
+  document.addEventListener('keydown', e => {
+    const ul = e.target.dataset && e.target.dataset.sug && e.target.parentElement.querySelector('.sug'); if (!ul) return;
+    const ls = [...ul.children], on = ls.findIndex(x => x.classList.contains('on'));
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { const n = (on + (e.key === 'ArrowDown' ? 1 : on < 0 ? 0 : -1) + ls.length) % ls.length; ls.forEach((x, k) => x.classList.toggle('on', k === n)); e.target.setAttribute('aria-activedescendant', ls[n].id); }
+    else if (e.key === 'Enter' && on >= 0) sugPick(ls[on]); else if (e.key === 'Escape') sugClose(); else return;
+    e.preventDefault();
+  });
   function needRow(selfId, n) {
     const others = S.items.filter(x => x.id !== selfId).sort((a, b) => a.name.localeCompare(b.name));
     const back = n && selfId && (item(n.itemId).needs || []).some(x => x.itemId === selfId && (x.per || 1) === 1);
@@ -1023,8 +1045,8 @@
       <div id="vehunits"></div>
       <div class="two"><div><label>Purchase date (optional)</label><input type="date" name="purchased" value="${esc(i.purchased || '')}"></div>
       <div><label>Value of each one, $ (optional)</label><input name="value" inputmode="decimal" value="${i.value == null ? '' : i.value}" placeholder="e.g. 120.00"></div></div>
-      <div class="two"><div><label>Category</label><input name="category" value="${esc(i.category)}" placeholder="Camping, Cooking…" list="catlist"><datalist id="catlist">${categories().map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
-      <div><label>Stored at</label><input name="location" value="${esc(i.location)}" placeholder="Shelf / cupboard"></div></div>
+      <div class="two"><div><label>Category</label><input name="category" value="${esc(i.category)}" placeholder="Camping, Cooking…" data-sug="category" autocomplete="off"></div>
+      <div><label>Stored at</label><input name="location" value="${esc(i.location)}" placeholder="Shelf / cupboard" data-sug="location" autocomplete="off"></div></div>
       <details class="more" ${(i.minLevel || i.checklist || (i.needs || []).length || (i.returnStates || []).length || i.notes) ? 'open' : ''}><summary>More options <span class="muted small">(low-stock warning, checklist, also book, states, notes)</span></summary>
       <label>Warn me when fewer than this many are in store (optional; for items with states, only ones ready to go out count)</label><input type="number" name="minLevel" min="0" value="${i.minLevel || 0}">
       <label>Return checklist (one check per line, shown when returned)</label><textarea name="checklist" rows="3" placeholder="All pegs present&#10;No tears or holes&#10;Clean and dry">${esc(i.checklist)}</textarea>
