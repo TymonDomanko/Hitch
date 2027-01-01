@@ -21,6 +21,12 @@ What it will and won't touch:
 
 To check, your copy asks GitHub for the latest version number once a night. Nothing about your group is sent. **Hide** puts the notice away until the next release. Copies set up before this notice was added won't show it until they've been updated once.
 
+**The run fails with "unexpected EOF while looking for matching":** your copy has an update file from before January 2027, which had a mistake in it. The update itself also failed, and the mistake hid why.
+- **If your repo has a Sync fork button:** press it, then **Update branch**. That updates your copy and the file together.
+- **Otherwise:** open `.github/workflows/auto-update.yml` in your repo, press the pencil, replace everything with [the current version](https://github.com/TymonDomanko/Hitch/blob/main/.github/workflows/auto-update.yml) and commit. Then run it again.
+
+Newer copies of the file fetch the latest update script each time, so later fixes arrive by themselves. A red cross on a run means the update didn't go through; open **Pull in the latest release** in that run to see why.
+
 **Turn it off:** repo → Settings → Secrets and variables → Actions → Variables → New variable `AUTO_UPDATE` with value `false`. Turn it back on by deleting the variable or setting it to `true`.
 
 Notes: copies made with the Deploy to Cloudflare button are redeployed by Cloudflare when the update is pushed. If you'd rather review changes first, turn automatic updates off and use Sync fork when you choose.
