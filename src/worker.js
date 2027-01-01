@@ -2,6 +2,7 @@
 // All inventory changes go through the same logic.js the browser uses, run here under a lock-free
 // version check, so two leaders can't double-book or overwrite each other.
 import L from '../public/logic.js';
+import ICAL from './ical.js';
 
 const enc = new TextEncoder();
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
@@ -336,7 +337,13 @@ async function admin(env, user, body) {
       const invites = (await env.DB.prepare('SELECT id,role,expires,created_by,multi,max_uses,uses FROM invites WHERE expires>? ORDER BY id').bind(Math.floor(Date.now() / 1000)).all()).results;
       // the stored result can be older than the running code, so compare with the version that is live now
       const u = isDemo(env) ? null : await getUpdate(env);
-      return json({ ok: true, users, invites, update: L.updateDue(u, utcDay(Date.now())) && L.VERSION < u.latest ? { latest: u.latest } : null });
+      const calendars = []; for (const c of isDemo(env) ? [] : await getCals(env)) { const k = await calCache(env, c.id); calendars.push({ id: c.id, name: c.name, color: c.color, vis: c.vis, site: new URL(c.url).hostname, count: k.events.length, more: !!k.more, error: k.error || '' }); }
+      return json({ ok: true, users, invites, calendars, update: L.updateDue(u, utcDay(Date.now())) && L.VERSION < u.latest ? { latest: u.latest } : null });
+    }
+    case 'calSave': return saveCal(env, body);
+    case 'calDelete': {
+      await putCals(env, (await getCals(env)).filter(c => c.id !== body.id)); await env.DB.prepare('DELETE FROM meta WHERE key=?').bind('calendar:' + String(body.id)).run();
+      return json({ ok: true });
     }
     case 'backupList': return json({ ok: true, backups: (await env.DB.prepare('SELECT id,taken,kind,bytes,length(data) size FROM backups ORDER BY id DESC').all()).results });
     case 'backupNow': await takeBackup(env, 'manual', localToday((await getDigest(env)).tz)); return json({ ok: true });
@@ -428,6 +435,65 @@ async function icalResponse(env, token) {
   const body = L.icalFeed(state, { cats, today: localToday(cfg.tz), groupName: await group(env), label: f.label, stamp: new Date().toISOString().replace(/[-:]|\.\d+/g, '') });
   return new Response(body, { headers: { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'private, max-age=300', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex', 'content-disposition': 'inline; filename="hitch.ics"' } });
 }
+/* ---------- other calendars: an admin adds a calendar's iCal link and its events show in Hitch (read-only) ---------- */
+// The links can be secret (Google's "secret address"), so they stay on the server: even admins only see which site they point to.
+const MAX_CALS = 8, CAL_COLORS = 6, CAL_FRESH = 15 * 60000, MAX_ICS = 3000000;
+// (ALLOW_HTTP is only for the tests, which serve a calendar from this computer.)
+const getCals = async env => { const r = await env.DB.prepare("SELECT value FROM meta WHERE key='calendars'").first(); return r ? JSON.parse(r.value) : []; };
+const putCals = (env, list) => env.DB.prepare("INSERT OR REPLACE INTO meta (key,value) VALUES ('calendars',?)").bind(JSON.stringify(list)).run();
+const calSeen = (c, user) => c.vis === 'all' || user.role !== 'viewer';
+function calUrl(v, env) {
+  let u; try { u = new URL(String(v || '').trim().replace(/^webcals?:\/\//i, 'https://')); } catch (e) { return { error: 'Paste the calendar\'s iCal link. It starts with https:// or webcal://' }; }
+  if ((u.protocol !== 'https:' && env.ALLOW_HTTP !== '1') || u.username || u.password || u.href.length > 1500) return { error: 'The link must start with https:// or webcal://' };
+  if (/^calendar\.google\.com$/i.test(u.hostname) && !/\/ical\//.test(u.pathname)) return { error: 'That link opens the calendar\'s web page. In Google Calendar go to the calendar\'s Settings → Integrate calendar, and copy the address ending in .ics' };
+  return { url: u.href };
+}
+async function readCal(env, url) {
+  const bad = error => ({ ok: false, error });
+  let r, text = ''; try {
+    r = await fetch(url, { headers: { accept: 'text/calendar, */*;q=0.5', 'user-agent': 'Hitch calendar reader' }, signal: AbortSignal.timeout(10000) });
+    if (!r.ok) return bad(r.status === 404 || r.status === 401 || r.status === 403 || r.status === 410 ? 'The calendar refused the link (' + r.status + '). It may be private, or the link may have been replaced.' : 'The calendar\'s site answered with an error (' + r.status + ').');
+    const dec = new TextDecoder(); let size = 0;
+    for await (const chunk of r.body) { size += chunk.byteLength; if (size > MAX_ICS) return bad('That calendar is too big to show (over 3 MB).'); text += dec.decode(chunk, { stream: true }); }
+  } catch (e) { return bad('Could not reach the calendar\'s site.'); }
+  const tz = (await getDigest(env)).tz, today = localToday(tz);
+  const c = ICAL.read(text, { home: tz, from: L.addDays(today, -92), to: L.addDays(today, 400) });
+  return c.ok ? { ok: true, events: c.events, more: c.more } : bad('That link isn\'t an iCal calendar. Look for an address ending in .ics');
+}
+const keepCal = (env, id, v) => env.DB.prepare('INSERT OR REPLACE INTO meta (key,value) VALUES (?,?)').bind('calendar:' + id, JSON.stringify(v)).run();
+async function calCache(env, id) { const r = await env.DB.prepare('SELECT value FROM meta WHERE key=?').bind('calendar:' + id).first(); return r ? JSON.parse(r.value) : { at: 0, events: [] }; }
+// GET /api/calendars lists them; ?id= gives one calendar's events, fetched again when the copy is over 15 minutes old.
+// (One calendar per request, so each has its own share of the free plan's processing time.)
+async function calendars(env, user, id) {
+  if (isDemo(env)) { const d = L.demoCalendar(L.toISO(new Date())); return json(id ? { ok: true, events: d.events } : { ok: true, calendars: [d.calendar] }); }
+  const list = (await getCals(env)).filter(c => calSeen(c, user));
+  if (!id) return json({ ok: true, calendars: list.map(({ id, name, color }) => ({ id, name, color })) });
+  const c = list.find(x => x.id === id); if (!c) return fail('No such calendar.', 404);
+  let k = await calCache(env, id);
+  if (Date.now() - k.at > CAL_FRESH) {
+    const r = await readCal(env, c.url);
+    k = r.ok ? { at: Date.now(), good: Date.now(), events: r.events, more: r.more } : Object.assign(k, { at: Date.now(), error: r.error }); // on a failure the last good copy stays
+    const now = (await getCals(env)).find(x => x.id === id); if (now && now.url === c.url) await keepCal(env, id, k); // not if it was changed or removed meanwhile
+  }
+  return json({ ok: true, events: k.events, more: !!k.more, error: k.error ? 'Could not update this calendar' + (k.good ? ', so this may be out of date.' : '.') : '' });
+}
+async function saveCal(env, body) {
+  const list = await getCals(env), old = body.id ? list.find(c => c.id === body.id) : null;
+  if (body.id && !old) return fail('No such calendar.');
+  if (!old && list.length >= MAX_CALS) return fail('You can add up to ' + MAX_CALS + ' calendars.');
+  const name = String(body.name || '').trim().slice(0, 40); if (!name) return fail('Give the calendar a name.');
+  if (list.some(c => c !== old && c.name.toLowerCase() === name.toLowerCase())) return fail('There is already a calendar called ' + name + '.');
+  const c = { id: old ? old.id : rand(6), name, color: Math.min(CAL_COLORS - 1, Math.max(0, parseInt(body.color, 10) || 0)), vis: body.vis === 'all' ? 'all' : 'leaders', url: old ? old.url : '' };
+  let count;
+  if (!old || String(body.url || '').trim()) { // a new link is read straight away, so a wrong one is refused here
+    const u = calUrl(body.url, env); if (u.error) return fail(u.error);
+    const r = await readCal(env, u.url); if (!r.ok) return fail(r.error);
+    c.url = u.url; count = r.events.length; await keepCal(env, c.id, { at: Date.now(), good: Date.now(), events: r.events, more: r.more });
+  }
+  await putCals(env, old ? list.map(x => x === old ? c : x) : list.concat(c));
+  return json({ ok: true, count });
+}
+
 async function feeds(env, user, body) {
   if (body.action === 'list') return json({ ok: true, feeds: (await env.DB.prepare('SELECT token,label,cats,created FROM feeds WHERE user_id=? ORDER BY created DESC').bind(user.id).all()).results.map(f => ({ token: f.token, label: f.label, cats: JSON.parse(f.cats || '[]'), created: f.created })) });
   if (body.action === 'create') {
@@ -518,6 +584,7 @@ async function handle(req, env) {
     if (since === row.version) return json({ ok: true, unchanged: true, version: row.version });
     const st = JSON.parse(row.json); return json({ ok: true, version: row.version, state: user.role === 'viewer' ? L.forViewer(st) : st });
   }
+  if (path === '/api/calendars' && req.method === 'GET') return calendars(env, user, url.searchParams.get('id'));
   if (path === '/api/feeds' && req.method === 'POST') return feeds(env, user, body);
   if (path === '/api/people' && req.method === 'POST') { // names only, for choosing who is responsible
     const us = (await env.DB.prepare("SELECT name,role FROM users WHERE role<>'viewer' ORDER BY name").all()).results;

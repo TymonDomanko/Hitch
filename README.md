@@ -32,7 +32,7 @@ Everything else is on the **[wiki](https://github.com/TymonDomanko/hitch/wiki)**
 - [Usage guide](https://github.com/TymonDomanko/hitch/wiki/Usage-guide) and [Feature reference](https://github.com/TymonDomanko/hitch/wiki/Feature-reference): every feature.
 - [Email setup](https://github.com/TymonDomanko/hitch/wiki/Email-setup): the daily summary and reminders through Google Workspace or Resend.
 - [Custom domain](https://github.com/TymonDomanko/hitch/wiki/Custom-domain): use your own web address.
-- [Trailers and boats](https://github.com/TymonDomanko/hitch/wiki/Trailers-and-boats), [Importing items](https://github.com/TymonDomanko/hitch/wiki/Importing-items), [Calendar feed](https://github.com/TymonDomanko/hitch/wiki/Calendar-feed), [Updates](https://github.com/TymonDomanko/hitch/wiki/Updates) and [Troubleshooting](https://github.com/TymonDomanko/hitch/wiki/Troubleshooting).
+- [Trailers and boats](https://github.com/TymonDomanko/hitch/wiki/Trailers-and-boats), [Importing items](https://github.com/TymonDomanko/hitch/wiki/Importing-items), [Calendar feed](https://github.com/TymonDomanko/hitch/wiki/Calendar-feed), [Other calendars](https://github.com/TymonDomanko/hitch/wiki/Other-calendars), [Updates](https://github.com/TymonDomanko/hitch/wiki/Updates) and [Troubleshooting](https://github.com/TymonDomanko/hitch/wiki/Troubleshooting).
 
 ## Staying up to date
 Once automatic updates are [turned on](https://github.com/TymonDomanko/hitch/wiki/Getting-started#3-turn-on-automatic-updates) (one file to add after deploying), a group's copy updates itself every night from the released version, and keeps its own settings and data. See the [Updates](https://github.com/TymonDomanko/hitch/wiki/Updates) page for how it works and how to turn it off.
