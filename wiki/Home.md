@@ -18,6 +18,7 @@ A pretend group you can sign into as admin, leader or viewer. It resets every ni
 - **[Trailers and boats](Trailers-and-boats)**: numbered units, registration and insurance dates, drivers and skippers.
 - **[Importing items](Importing-items)**: bring in a list from Asset Tiger, the Scouts assets checklist, Excel or CSV.
 - **[Calendar feed](Calendar-feed)**: see bookings in Google, Apple or Outlook calendar.
+- **[Other calendars](Other-calendars)**: show a calendar you keep elsewhere, such as hall bookings, in Hitch.
 - **[Custom domain](Custom-domain)**: use your own web address instead of `workers.dev`.
 - **[Updates](Updates)**: how your copy stays up to date, and how to turn it off.
 - **[Troubleshooting](Troubleshooting)**

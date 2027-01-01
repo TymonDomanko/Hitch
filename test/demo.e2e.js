@@ -31,6 +31,7 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
   assert.strictEqual((await leader('/api/demo/reset', {})).status, 403); ok('only admin can reset');
   assert((await admin('/api/op', { op: 'saveItem', args: [{ name: 'Demo canoe 2', total: 2 }], today })).ok);
   assert((await admin('/api/demo/reset', {})).ok); st = (await admin('/api/state')).state; assert(!st.items.some(i => i.name.startsWith('Demo canoe'))); ok('admin can reset the demo to the sample data');
+  { const c = (await viewer('/api/calendars')).calendars; assert.strictEqual(c.length, 1); assert((await viewer('/api/calendars?id=' + c[0].id)).events.length > 20); assert.strictEqual((await admin('/api/admin', { action: 'calSave', name: 'x', url: 'https://example.com/a.ics' })).status, 403); ok('the demo shows a pretend hall calendar and adding one is off'); }
   // size cap: a big payload is refused
   const big = (await admin('/api/op', { op: 'saveItem', args: [{ name: 'Huge', total: 1, notes: 'x'.repeat(450000) }], today })); assert.strictEqual(big.ok, false); ok('demo size cap');
   { const r = await leader('/api/archive', { kind: 'booking', q: '' }); assert(r.ok && r.rows.length >= 4); const l = await leader('/api/archive', { kind: 'log', q: '' }); assert(l.ok && l.rows.length >= 3); ok('demo has archived bookings and activity'); }

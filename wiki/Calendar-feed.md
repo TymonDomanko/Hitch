@@ -1,6 +1,6 @@
 # Calendar feed (iCal)
 
-Show the group's bookings in Google Calendar, Apple Calendar or Outlook, next to your own events.
+Show the group's bookings in Google Calendar, Apple Calendar or Outlook, next to your own events. (To show another calendar inside Hitch instead, see [Other calendars](Other-calendars).)
 
 ## Set it up
 1. **Settings → Calendar feed (iCal)**.

@@ -151,3 +151,9 @@ input[type=radio],input[type=checkbox]{width:auto!important;min-height:0!importa
 .scanmsg{min-height:1.6rem;padding:.3rem .6rem;border-radius:6px;font-weight:600;margin-bottom:.4rem}.scanmsg.ok{background:#e3f4e8;color:#14532d}.scanmsg.bad{background:#fdeaea;color:#8c1d18}
 .chips{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.4rem}
 .ev.stk{background:#5b3a8c;color:#fff}
+/* calendars from elsewhere: the same six colours for the bars and the dots */
+.x0{--x:#6b3fa0;--xb:#f0e8f9}.x1{--x:#a34a00;--xb:#fdebdc}.x2{--x:#00695f;--xb:#dcf3f0}.x3{--x:#a8246b;--xb:#fbe4ef}.x4{--x:#6d4c33;--xb:#f1e8e0}.x5{--x:#4a5560;--xb:#e9ecef}
+.cal .ev.ext{background:var(--xb);color:var(--x);border:1px dashed var(--x);line-height:1.2rem}
+.dot{display:inline-block;width:.75rem;height:.75rem;border-radius:3px;background:var(--x);flex:none}
+.calt{display:inline-flex;align-items:center;gap:.35rem}.calt[aria-pressed=false]{opacity:.55;text-decoration:line-through}
+@media(max-width:700px){.cal .ev.ext{background:var(--x)}}

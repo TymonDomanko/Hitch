@@ -35,13 +35,13 @@ See [Custom domain](Custom-domain) for the step-by-step guide.
 ```bash
 npm install
 npm run dev            # http://localhost:8787 with a local database
-npm test               # logic and importer tests
+npm test               # logic, importer and calendar-reading tests
 ```
 The other tests need a running server with a **fresh** database. Delete `.wrangler/` before each one:
 
 | Test | Start this first |
 |---|---|
-| `node test/api.e2e.js` | `npm run dev -- --test-scheduled --var UPDATE_URL:http://localhost:8799/sw.js` |
+| `node test/api.e2e.js` | `npm run dev -- --test-scheduled --var UPDATE_URL:http://localhost:8799/sw.js --var ALLOW_HTTP:1` |
 | `node test/concurrency.e2e.js` | `npm run dev` |
 | `node test/demo.e2e.js` | `npm run dev:demo -- --port 8788` |
 | `node test/ui.e2e.js` (a browser; needs Playwright and ffmpeg, not part of CI) | `npm run dev:demo -- --port 8788` |

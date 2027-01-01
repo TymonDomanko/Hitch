@@ -1409,7 +1409,7 @@
     return s;
   }
 
-  const VERSION = 67; // the same number as in sw.js (a test checks): change both with every release
+  const VERSION = 68; // the same number as in sw.js (a test checks): change both with every release
   // Is this copy behind the released version? `own` and `latest` are the numbers from public/sw.js. The nightly job keeps
   // the result; `since` is the day this version was first found to be behind, and starts again once the copy is updated.
   function trackUpdate(prev, own, latest, today) {
@@ -1419,7 +1419,15 @@
   // Admins are told after two days, so a copy that updates itself overnight never shows the notice.
   const updateDue = (u, today) => !!(u && u.since) && diffDays(u.since, today) >= 2;
 
-  const api = { VERSION, trackUpdate, updateDue, mayEditItem, mayMaintain, forViewer, cameraScan, setCameraScan, stocktakeBlock, stocktakeOverlaps, saveStocktake, deleteStocktake, openStocktake, countStock, stocktakeReport, finishStocktake, repeatDates, cancelSeries, unitProblem, setRepairCost, repairCost, repairReport, importItems, renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, maxBookable, checklistLines, toISO, parse, addDays, diffDays, newState, oos, available, stock,
+  // The demo's pretend hall calendar: two weekly hirers and a one-off
+  function demoCalendar(today) {
+    const events = [], add = (d, t, h, he, l) => events.push({ t, s: d, e: d, h, he, l });
+    for (let k = -35; k <= 120; k++) { const d = addDays(today, k), w = parse(d).getDay(); if (w === 2) add(d, 'Karate club', '18:00', '19:30', 'Main hall'); if (w === 6) add(d, 'Dance class', '09:00', '12:00', 'Main hall'); }
+    add(addDays(today, 16), 'Birthday party', '14:00', '18:00', 'Main hall and kitchen');
+    return { calendar: { id: 'demo', name: 'Hall bookings', color: 1 }, events };
+  }
+
+  const api = { VERSION, demoCalendar, trackUpdate, updateDue, mayEditItem, mayMaintain, forViewer, cameraScan, setCameraScan, stocktakeBlock, stocktakeOverlaps, saveStocktake, deleteStocktake, openStocktake, countStock, stocktakeReport, finishStocktake, repeatDates, cancelSeries, unitProblem, setRepairCost, repairCost, repairReport, importItems, renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, maxBookable, checklistLines, toISO, parse, addDays, diffDays, newState, oos, available, stock,
     overdueReminder, taskDue, maintenanceList, alerts, saveItem, deleteItem, createBooking, createBookings, cancelBooking, editBooking, checkOut, checkOutMany, returnMany,
     returnBooking, reportIssue, resolveIssue, setIssueFunctional, addTask, deleteTask, completeTask,
     savePatrol, deletePatrol, saveEvent, deleteEvent, saveEventPatrol, deleteEventPatrol, moveEventReturn, membersFor };
