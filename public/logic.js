@@ -1129,6 +1129,21 @@
     return [...seen.values()];
   }
   const inCats = (it, cats) => { const own = catsOf(it); return own.length ? own.some(c => cats.includes(c)) : cats.includes('__none__'); };
+  // Puts one or more categories into another (or renames one) on every item. Other spellings of the new name, like "camping", are joined to it too.
+  function mergeCategories(s, from, to, today) {
+    to = String(to || '').trim().replace(/\s+/g, ' '); from = Array.isArray(from) ? [...new Set(from.map(String))] : [];
+    if (!from.length) return { ok: false, error: 'Tick at least one category.' };
+    if (!to) return { ok: false, error: 'Type the name to use.' };
+    if (to.includes(',')) return { ok: false, error: 'Use one name, without a comma.' };
+    if (to.length > 40) return { ok: false, error: 'Use a name of 40 letters or fewer.' };
+    let changed = 0; const gone = new Set();
+    for (const it of s.items) {
+      const own = catsOf(it), now = own.map(c => { if (c === to || !(from.includes(c) || c.toLowerCase() === to.toLowerCase())) return c; gone.add(c); return to; });
+      if (now.every((c, k) => c === own[k])) continue; it.category = catsOf({ category: now.join(',') }).join(', '); changed++;
+    }
+    if (!changed) return { ok: false, error: 'Nothing to change: no other category was ticked.' };
+    log(s, `Categories: ${[...gone].join(', ')} → ${to} (${changed} item${changed === 1 ? '' : 's'})`, today); return { ok: true, changed, to, gone: [...gone] };
+  }
   /* Photos: what a photo is of is { itemId }, { itemId, unit } or { itemId, issueId }. The inventory only holds the photo's id. */
   function photoOf(s, t) {
     const it = s.items.find(i => i.id === (t || {}).itemId); if (!it) return null;
@@ -1453,7 +1468,7 @@
     return s;
   }
 
-  const VERSION = 71; // the same number as in sw.js (a test checks): change both with every release
+  const VERSION = 72; // the same number as in sw.js (a test checks): change both with every release
   // Is this copy behind the released version? `own` and `latest` are the numbers from public/sw.js. The nightly job keeps
   // the result; `since` is the day this version was first found to be behind, and starts again once the copy is updated.
   function trackUpdate(prev, own, latest, today) {
@@ -1499,7 +1514,7 @@
     return { calendar: { id: 'demo', name: 'Hall bookings', color: 1 }, events };
   }
 
-  const api = { VERSION, catsOf, inCats, zip, unzip, setPhotos, photoTarget, photoOf, mayPhoto, setPhoto, demoCalendar, trackUpdate, updateDue, mayEditItem, mayMaintain, forViewer, cameraScan, setCameraScan, stocktakeBlock, stocktakeOverlaps, saveStocktake, deleteStocktake, openStocktake, countStock, stocktakeReport, finishStocktake, repeatDates, cancelSeries, unitProblem, setRepairCost, repairCost, repairReport, importItems, renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, maxBookable, checklistLines, toISO, parse, addDays, diffDays, newState, oos, available, stock,
+  const api = { VERSION, mergeCategories, catsOf, inCats, zip, unzip, setPhotos, photoTarget, photoOf, mayPhoto, setPhoto, demoCalendar, trackUpdate, updateDue, mayEditItem, mayMaintain, forViewer, cameraScan, setCameraScan, stocktakeBlock, stocktakeOverlaps, saveStocktake, deleteStocktake, openStocktake, countStock, stocktakeReport, finishStocktake, repeatDates, cancelSeries, unitProblem, setRepairCost, repairCost, repairReport, importItems, renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, maxBookable, checklistLines, toISO, parse, addDays, diffDays, newState, oos, available, stock,
     overdueReminder, taskDue, maintenanceList, alerts, saveItem, deleteItem, createBooking, createBookings, cancelBooking, editBooking, checkOut, checkOutMany, returnMany,
     returnBooking, reportIssue, resolveIssue, setIssueFunctional, addTask, deleteTask, completeTask,
     savePatrol, deletePatrol, saveEvent, deleteEvent, saveEventPatrol, deleteEventPatrol, moveEventReturn, membersFor };

@@ -87,6 +87,7 @@ Dashboard alerts cover: booked soon, due back, overdue, booked soon but previous
 - **Team**: invite links, shared links, roles, passwords, emails, remove people.
 - **Email summary** and overdue reminders; **Ready-stock warnings**; **Expiry warnings** (default 60 and 30 days); **Camera scanning** (who can use it).
 - **Teams**: put leaders together so they see each other's bookings.
+- **Categories**: merge or rename them on every item at once.
 - **Backup / restore** (JSON); the **activity log** records who did what.
 - Everyone can change their own email under Settings → Change email (required on every account).
 
