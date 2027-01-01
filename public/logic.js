@@ -1447,7 +1447,7 @@
     return s;
   }
 
-  const VERSION = 69; // the same number as in sw.js (a test checks): change both with every release
+  const VERSION = 70; // the same number as in sw.js (a test checks): change both with every release
   // Is this copy behind the released version? `own` and `latest` are the numbers from public/sw.js. The nightly job keeps
   // the result; `since` is the day this version was first found to be behind, and starts again once the copy is updated.
   function trackUpdate(prev, own, latest, today) {
