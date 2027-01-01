@@ -124,5 +124,8 @@ Bookings are approved automatically as long as nothing overlaps, so there is no 
 
 The calendar can be filtered by category (and by item within it). The day pop-up respects the same filters.
 
+## Photos
+Items, numbered items and reported problems can each have a photo. See [Photos](Photos).
+
 ## Other calendars
 Admins can show calendars kept elsewhere, such as hall bookings, on the Calendar page from their iCal link (Settings → Other calendars). See [Other calendars](Other-calendars).
