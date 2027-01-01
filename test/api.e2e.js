@@ -239,6 +239,21 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
       v = own; await check(5); v = 999; assert.deepStrictEqual(await check(3), { latest: 999 }); ok('admins are told when the copy has been behind for two days');
       gh.close(); assert.deepStrictEqual(await check(0), { latest: 999 }); ok('an unreachable GitHub changes nothing');
     }
+    { // other calendars, read from a pretend calendar site on port 8798 (needs --var ALLOW_HTTP:1)
+      const ev = (d, t) => `BEGIN:VEVENT\r\nUID:${t}\r\nDTSTART:${d.replace(/-/g, '')}T180000\r\nDURATION:PT1H\r\nRRULE:FREQ=WEEKLY;COUNT=3\r\nSUMMARY:${t}\r\nDESCRIPTION:phone 0400\r\nEND:VEVENT\r\n`;
+      let hits = 0, body = () => 'BEGIN:VCALENDAR\r\n' + ev(today, 'Karate') + 'END:VCALENDAR\r\n'; const site = require('http').createServer((q, s) => { hits++; if (q.url !== '/secret.ics') s.statusCode = 404; s.end(body()); }); await new Promise(res => site.listen(8798, res));
+      const save = o => admin('/api/admin', Object.assign({ action: 'calSave', name: 'Hall', url: 'http://localhost:8798/secret.ics', color: 1, vis: 'leaders' }, o)), list = async who => (await who('/api/calendars')).calendars;
+      const inv = await admin('/api/admin', { action: 'invite', role: 'leader' }), leader = client(); assert((await leader('/api/join', { code: inv.code, name: 'Cal Leader', email: 'cal@example.com', password: 'calendar pass' })).ok);
+      assert.strictEqual((await leader('/api/admin', { action: 'calSave' })).status, 403);
+      for (const [o, re] of [[{ name: ' ' }, /name/], [{ url: 'nonsense' }, /iCal link/], [{ url: 'ftp://x.org/a.ics' }, /./], [{ url: 'https://calendar.google.com/calendar/embed?src=x' }, /Integrate calendar/], [{ url: 'http://localhost:8798/gone.ics' }, /refused the link \(404\)/]]) { r = await save(o); assert(!r.ok && re.test(r.error), JSON.stringify([o, r])); }
+      const good = body; body = () => '<html>Sign in</html>'; r = await save({}); assert(!r.ok && /iCal/.test(r.error)); body = good; assert.strictEqual((await list(admin)).length, 0); ok('wrong calendar links are refused with a reason');
+      r = await save({}); assert(r.ok && r.count === 3, JSON.stringify(r)); assert(!(await save({ name: 'hall' })).ok); const c = (await list(leader))[0]; assert.strictEqual(c.name, 'Hall');
+      const h = hits; r = await leader('/api/calendars?id=' + c.id); assert(r.ok && r.events.length === 3 && r.events[0].t === 'Karate' && r.events[0].h === '18:00'); assert.strictEqual(hits, h); ok('leaders see an added calendar, from the stored copy');
+      assert.deepStrictEqual(await list(viewer), []); assert.strictEqual((await viewer('/api/calendars?id=' + c.id)).status, 404); r = await save({ id: c.id, name: 'Hall hire', url: '', vis: 'all' }); assert(r.ok && r.count === undefined); assert.strictEqual((await list(viewer))[0].name, 'Hall hire'); ok('viewers see it only when it is for everyone; editing keeps the link');
+      const all = JSON.stringify([await admin('/api/admin', { action: 'list' }), await admin('/api/calendars'), await admin('/api/calendars?id=' + c.id), await admin('/api/state')]); assert(!/secret\.ics|0400/.test(all) && /localhost/.test(all)); ok('the link and the descriptions never leave the server');
+      assert.strictEqual((await client()('/api/calendars')).status, 401);
+      assert((await admin('/api/admin', { action: 'calDelete', id: c.id })).ok); assert.deepStrictEqual(await list(admin), []); ok('a removed calendar is gone'); site.close();
+    }
     const n0 = g.state.items.length;
     r = await admin('/api/op', { op: 'saveItem', args: [{ name: 'Temp thing', code: 'TT', total: 1 }], today }); assert(r.ok && r.state.items.length === n0 + 1);
     r = await admin('/api/admin', { action: 'backupRestore', id }); assert(r.ok);

@@ -38,6 +38,8 @@ On a new booking (or mass booking) set **Repeat** to every week, 2 weeks or 4 we
 ## Calendar
 Each booking is one bar that runs across all of its days (and carries on into the next week), named like **Scout hike - Booked**, **Scout hike - Checked out** or **Scout hike - Returned**. Everything booked for the same name and dates is one bar. Recurring maintenance and stocktakes show too. Filter by **category** and by **item**. Tap the bar to see the items in it, or tap a day to see everything on that day. **Add to my calendar** creates a [calendar feed](Calendar-feed) for your own phone calendar, pre-set to the category you are viewing.
 
+An admin can also show other calendars here, such as the hall bookings ([Other calendars](Other-calendars)). They have dashed outlines, and pressing a calendar's name above the month hides or shows it.
+
 ## QR codes
 **🏷 QR labels** (on an item or the Items tab) prints labels. Scanning on a phone (signed in) opens that unit: report a problem, check out for a waiting booking, return, or book it. Broken or already-out units are refused.
 

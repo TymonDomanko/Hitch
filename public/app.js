@@ -302,7 +302,19 @@
   // Calendar filters: one item, and/or one category ('__none__' = items without a category)
   const inCat = (i, c) => !c || (c === '__none__' ? !(i && (i.category || '').trim()) : !!i && (i.category || '').trim() === c);
   const calShows = itemId => (!cal.item || itemId === cal.item) && inCat(item(itemId), cal.cat);
+  // Calendars from elsewhere (e.g. hall hire) that an admin has added. Loaded when the calendar is opened, and again after ten minutes.
+  let ext = null; const calHide = new Set(JSON.parse(localStorage.getItem('cal-hide') || '[]'));
+  async function loadExt() {
+    if (ext && Date.now() - ext.at < 600000) return;
+    const mine = ext = { at: Date.now(), cals: ext ? ext.cals : [] }, show = () => { if (ext === mine && view === 'calendar') render(); };
+    const r = await api('/api/calendars'); if (!r.ok) { mine.at = Date.now() - 540000; return; } // try again in a minute
+    mine.cals = r.calendars.map(c => Object.assign({ events: [] }, mine.cals.find(x => x.id === c.id), c)); show();
+    await Promise.all(mine.cals.map(async c => { const x = await api('/api/calendars?id=' + encodeURIComponent(c.id)); if (x.ok) c.events = x.events; c.error = x.ok ? x.error : 'Could not load this calendar.'; show(); }));
+  }
+  const extEvents = (from, to) => (ext ? ext.cals : []).filter(c => !calHide.has(c.id)).flatMap(c => c.events.filter(x => x.s <= to && x.e >= from).map(x => ({ c, x })));
+  const extTime = x => !x.h ? 'All day' : x.h + (x.he ? '–' + x.he : '');
   function calendar() {
+    loadExt();
     const t = todayStr(), first = new Date(cal.y, cal.m, 1);
     const offset = (first.getDay() + 6) % 7;
     const start = new Date(cal.y, cal.m, 1 - offset);
@@ -316,9 +328,10 @@
       const items = evs.filter(g => g.start <= we && g.end >= ws).map(g => ({ g, s: g.start > ws ? g.start : ws, e: g.end < we ? g.end : we }))
         .concat(maint.filter(m => m.due >= ws && m.due <= we && calShows(m.item.id)).map(m => ({ m, s: m.due, e: m.due })))
         .concat((S.stocktakes || []).filter(k => !k.done && k.start <= we && k.end >= ws).map(k => ({ k, s: k.start > ws ? k.start : ws, e: k.end < we ? k.end : we })))
-        .sort((x, y) => !x.k - !y.k || x.s.localeCompare(y.s) || (y.e > x.e ? 1 : y.e < x.e ? -1 : 0));
-      const lanes = []; // lane -> last column used
-      for (const it of items) { it.c0 = L.diffDays(ws, it.s); it.c1 = L.diffDays(ws, it.e); let l = lanes.findIndex(end => end < it.c0); if (l < 0) { l = lanes.length; lanes.push(-1); } lanes[l] = it.c1; it.lane = l; }
+        .concat(extEvents(ws, we).map(({ c, x }) => ({ c, x, s: x.s > ws ? x.s : ws, e: x.e < we ? x.e : we })))
+        .sort((x, y) => !x.k - !y.k || !!x.c - !!y.c || x.s.localeCompare(y.s) || (y.e > x.e ? 1 : y.e < x.e ? -1 : 0));
+      const lanes = []; // lane -> the columns used, as bits
+      for (const it of items) { it.c0 = L.diffDays(ws, it.s); it.c1 = L.diffDays(ws, it.e); const bits = (2 << it.c1) - (1 << it.c0); let l = lanes.findIndex(used => !(used & bits)); if (l < 0) { l = lanes.length; lanes.push(0); } lanes[l] |= bits; it.lane = l; }
       const rows = Math.max(3, lanes.length);
       let h = '';
       for (let c = 0; c < 7; c++) { const d = L.parse(L.addDays(ws, c)), ds = L.toISO(d);
@@ -327,6 +340,7 @@
         const row = 2 + it.lane, col = `grid-column:${it.c0 + 1}/${it.c1 + 2};grid-row:${row}`;
         if (it.m) { h += `<span class="ev maint" data-act="day" data-d="${it.s}" style="${col}">🔧 ${esc(it.m.item.name)}</span>`; continue; }
         if (it.k) { h += `<span class="ev stk" ${isAdmin() ? 'data-act="nav" data-v="stocktake"' : ''} style="${col}">📋 Stocktake – no bookings</span>`; continue; }
+        if (it.c) { h += `<span class="ev ext x${it.c.color} ${it.x.s < ws ? 'cl' : ''} ${it.x.e > we ? 'cr' : ''}" data-act="day" data-d="${it.s}" title="${esc(`${it.c.name}: ${it.x.t}, ${extTime(it.x)}${it.x.l ? ', ' + it.x.l : ''}`)}" style="${col}">${it.x.h ? it.x.h + ' ' : ''}${esc(it.x.t)}</span>`; continue; }
         const g = it.g, cls = g.status === 'returned' ? 'returned' : g.status === 'out' ? (g.end < t ? 'overdue' : 'out') : 'booked';
         h += `<span class="ev ${cls} ${g.start < ws ? 'cl' : ''} ${g.end > we ? 'cr' : ''}" data-act="event" data-k="${esc(g.key)}" title="${esc(g.title + ': ' + g.rows.map(r => r.b.qty + '× ' + r.it.name).join(', '))}" style="${col}">${esc(g.title)}</span>`;
       }
@@ -335,6 +349,7 @@
     return `<div class="row"><button data-act="calprev">‹</button><h2 class="sp" style="text-align:center">${first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</h2><button data-act="calnext">›</button><button data-act="caltoday">Today</button></div>
     <div class="row" style="margin:.4rem 0">${categories().length ? `<select id="calcat" style="max-width:170px"><option value="">All categories</option>${categories().map(c => `<option ${cal.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="__none__" ${cal.cat === '__none__' ? 'selected' : ''}>(none)</option></select>` : ''}<select id="calitem" style="max-width:260px"><option value="">All items</option>${S.items.filter(i => inCat(i, cal.cat)).map(i => `<option value="${i.id}" ${cal.item === i.id ? 'selected' : ''}>${esc(i.name)}</option>`).join('')}</select>
     <span class="chip booked">Booked</span><span class="chip out">Checked out</span><span class="chip overdue">overdue</span><span class="chip returned">Returned</span><span class="chip maint">🔧 maintenance due</span><span class="sp"></span><button data-act="feeddlg" title="Show these bookings in Google, Apple or Outlook calendar">📅 Add to my calendar</button><button class="pri" data-act="newbooking">+ New booking</button></div>
+    ${ext && ext.cals.length ? `<div class="row small" id="extcals" style="margin:.2rem 0 .5rem"><span class="muted">Other calendars:</span>${ext.cals.map(c => `<button class="sm calt" data-act="exttoggle" data-id="${esc(c.id)}" aria-pressed="${!calHide.has(c.id)}" title="Show or hide"><i class="dot x${c.color}"></i>${esc(c.name)}</button>${c.error ? `<span class="muted">⚠ ${esc(c.error)}</span>` : ''}`).join('')}</div>` : ''}
     <div class="cal"><div class="calh">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div class="h">${d}</div>`).join('')}</div>${weeks}</div>`;
   }
   function eventDialog(key) {
@@ -347,6 +362,7 @@
     const ms = L.maintenanceList(S.items, t, 9999).filter(m => m.kind === 'task' && m.due === ds && calShows(m.item.id));
     dialog(`<h2>${fd(ds)}</h2>${(S.stocktakes || []).filter(k => !k.done && k.start <= ds && k.end >= ds).map(k => `<div class="alert warn"><div class="sp"><div class="t">📋 Stocktake</div><div class="d">No new bookings on this date.${k.note ? ' ' + esc(k.note) : ''}</div></div></div>`).join('')}${gs.map(g => `<div style="margin:.6rem 0"><div class="row"><b class="sp">${esc(g.title)}</b><span class="small muted">${fd(g.start)} → ${fd(g.end)}</span></div>${g.rows.map(r => bookingCard(r.b)).join('')}</div>`).join('') || '<p class="muted">No bookings.</p>'}
       ${ms.map(m => `<div class="card">🔧 ${esc(m.item.name)}: ${esc(m.task.name)} due</div>`).join('')}
+      ${extEvents(ds, ds).map(({ c, x }) => `<div class="card extday"><div class="row"><i class="dot x${c.color}"></i><b class="sp">${esc(x.t)}</b><span class="small muted">${esc(x.s === x.e ? extTime(x) : `${fd(x.s)} ${x.h} → ${fd(x.e)} ${x.he}`)}</span></div><div class="small muted">${esc(c.name)}${x.l ? ' · ' + esc(x.l) : ''}</div></div>`).join('')}
       <div class="row"><button class="pri" data-act="newbooking" data-d="${ds}">+ Book something</button><span class="sp"></span><button data-close>Close</button></div>`);
   }
 
@@ -1417,6 +1433,29 @@
         <div class="err" id="fd-err"></div><button class="pri" data-act="feednew" style="margin-top:.4rem">Create link</button></div>
       <details style="margin-top:.6rem"><summary class="small">How to add it to your calendar</summary><div class="small muted" style="margin-top:.3rem"><b>Google Calendar:</b> Other calendars (+) → From URL → paste the link. Google can take several hours to refresh.<br><b>Apple Calendar:</b> File → New Calendar Subscription.<br><b>Outlook:</b> Add calendar → Subscribe from web.<br>Use "Copy link", not a download, so it keeps updating.</div></details></div>`;
   }
+  /* other calendars shown in Hitch's (admins) */
+  const COLORS = ['Purple', 'Orange', 'Teal', 'Pink', 'Brown', 'Grey'];
+  function calsCard() {
+    const h3 = '<h3>Other calendars</h3>'; if (demoMode) return h3 + '<div class="card small muted">Admins can show other calendars here, like the hall bookings on the demo\'s Calendar page. Adding your own is switched off in the demo.</div>';
+    if (!admData) return h3 + '<div class="card muted small">Loading…</div>';
+    const cs = admData.calendars || [];
+    return `${h3}<div class="card"><p class="small muted" style="margin-top:0">Show calendars you keep somewhere else, such as hall bookings, on Hitch's Calendar page. Hitch only reads them, and they don't affect gear bookings.</p>
+      ${cs.map(c => `<div class="row" style="padding:.3rem 0;border-top:1px solid var(--bd)"><i class="dot x${c.color}"></i><div class="sp"><b>${esc(c.name)}</b><div class="small muted">${c.count}${c.more ? '+' : ''} event${c.count === 1 ? '' : 's'} · from ${esc(c.site)} · ${c.vis === 'all' ? 'everyone can see it' : 'leaders and admins only'}</div>${c.error ? `<div class="small" style="color:#b3261e">⚠ ${esc(c.error)}</div>` : ''}</div><button class="sm" data-act="calform" data-id="${esc(c.id)}">Edit</button></div>`).join('') || '<div class="small muted">None added yet.</div>'}
+      <div class="row" style="margin-top:.5rem"><button class="sm pri" data-act="calform">+ Add a calendar</button></div></div>`;
+  }
+  function calForm(id) {
+    const cs = admData.calendars || [], c = cs.find(x => x.id === id) || { name: '', color: cs.length % COLORS.length, vis: 'leaders' };
+    const done = async r => { if (r.ok) { ext = null; await loadAdmin(); } return r; };
+    dialog(`<h2>${id ? 'Edit calendar' : 'Add a calendar'}</h2><form><label>Name</label><input name="name" value="${esc(c.name)}" maxlength="40" placeholder="e.g. Hall bookings" required>
+      <label>iCal link${id ? ' <span class="muted">(leave empty to keep the current one)</span>' : ''}</label><input name="url" type="text" inputmode="url" autocomplete="off" placeholder="https://…/basic.ics" ${id ? '' : 'required'}>
+      <details style="margin-top:.4rem"><summary class="small">Where do I find the link?</summary><div class="small muted" style="margin-top:.3rem"><b>Google Calendar</b> (on a computer): the calendar's ⋮ → Settings and sharing → Integrate calendar → <b>Secret address in iCal format</b>.<br><b>Outlook:</b> Settings → Calendar → Shared calendars → Publish a calendar → copy the <b>ICS</b> link.<br><b>Apple:</b> share the calendar as a Public Calendar and copy its link.</div></details>
+      <div class="two"><div><label>Colour</label><select name="color">${COLORS.map((n, i) => `<option value="${i}" ${i === c.color ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      <div><label>Who can see it</label><select name="vis"><option value="leaders">Leaders and admins</option><option value="all" ${c.vis === 'all' ? 'selected' : ''}>Everyone, viewers too</option></select></div></div>
+      <p class="small muted">Event titles, times and places are shown, so check they don't name hirers you'd rather keep private. Descriptions and guests are never shown.</p>
+      <div class="err"></div><div class="row">${id ? '<button type="button" class="dng" id="delcal">Remove</button>' : ''}<span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save</button></div></form>`,
+      async d => { const r = await done(await api('/api/admin', { action: 'calSave', id, name: d.name, url: d.url, color: d.color, vis: d.vis })); if (r.ok) toast(r.count === undefined ? 'Saved' : `Saved – ${r.count} event${r.count === 1 ? '' : 's'} found`); return r; });
+    const del = $('#delcal'); if (del) del.onclick = async () => { if (!await ask('Remove this calendar from Hitch? The original calendar isn\'t changed.', 'Remove')) return; const r = await done(await api('/api/admin', { action: 'calDelete', id })); if (r.ok) closeDlg(); else toast(r.error); };
+  }
   // Settings is long, so every titled section folds away (remembers what you opened while you stay on the page)
   const openSec = new Set();
   function foldSections() {
@@ -1553,6 +1592,7 @@
       <label>Browser notifications <span class="muted">(this device)</span></label><div class="row"><span>${prefs.notify && perm === 'granted' ? '<span class="tag grn">on</span>' : '<span class="tag">off</span>'}</span>
       <button data-act="notify">${prefs.notify ? 'Turn off' : 'Turn on'}</button><span class="small muted">Pops up urgent alerts while the page is open.</span></div></div>
     ${feedsCard()}
+    ${isAdmin() ? calsCard() : ''}
     ${isAdmin() ? teamsCard() : ''}
     ${isAdmin() ? `<h3>Team</h3><div class="card">${admData ? `<table>${admData.users.map(u => `<tr><td>${esc(u.name)}<div class="small ${u.email ? 'muted' : ''}" style="${u.email ? '' : 'color:#b3261e'}">${u.email ? esc(u.email) : 'no email yet'} <a href="#" data-act="setemail" data-id="${u.id}">${u.email ? 'change' : 'set'}</a></div></td><td><select data-role="${u.id}" style="width:auto">${roles(u.role)}</select></td><td style="text-align:right"><button class="sm" data-act="resetpw" data-id="${u.id}">Reset password</button> <button class="sm dng" data-act="rmuser" data-id="${u.id}">Remove</button></td></tr>`).join('')}</table>
       ${admData.invites.length ? `<h3>Pending invites</h3>${admData.invites.map(i => `<div class="row small"><span class="sp">${i.multi ? `shared ${i.role} link (${i.uses} of ${i.max_uses} used)` : i.role} · expires ${fd(L.toISO(new Date(i.expires * 1000)))} · by ${esc(i.created_by)}</span><button class="sm" data-act="revoke" data-id="${i.id}">Revoke</button></div>`).join('')}` : ''}
@@ -1633,6 +1673,7 @@
     nav: e => { menuOpen = false; view = e.v; closeDlg(); render(); window.scrollTo(0, 0); },
     calprev: () => { if (--cal.m < 0) { cal.m = 11; cal.y--; } render(); },
     calnext: () => { if (++cal.m > 11) { cal.m = 0; cal.y++; } render(); },
+    exttoggle: e => { calHide.has(e.id) ? calHide.delete(e.id) : calHide.add(e.id); localStorage.setItem('cal-hide', JSON.stringify([...calHide])); render(); },
     caltoday: () => { const n = new Date(); cal.y = n.getFullYear(); cal.m = n.getMonth(); render(); },
     day: e => dayDialog(e.d),
     bktab: e => { bkTab = e.v; if (e.v === 'archive') arc = null; render(); },
@@ -1787,9 +1828,10 @@
     tourback: () => { tour.i = Math.max(0, tour.i - 1); tourShow(); },
     tourend: () => { tour = null; localStorage.setItem('tour-done', '1'); tourShow(); view = 'dashboard'; render(); },
     updhide: () => { localStorage.setItem('upd-hide', String(admData.update.latest)); render(); },
+    calform: e => calForm(e.id),
     gshide: () => { localStorage.setItem('gs-hide', '1'); render(); },
     chgroup: () => dialog(`<h2>Group name</h2><form><label>Name shown in the app, emails and printouts</label><input name="group" value="${esc(groupName)}" maxlength="60" required><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save</button></div></form>`, async d => { const r = await api('/api/admin', { action: 'setGroup', group: d.group }); if (r.ok) { groupName = r.group; toast('Saved'); render(); } return r; }),
-    logout: async () => { await api('/api/logout', {}); me = null; S = null; feedData = null; admData = null; digData = null; tour = null; tourShow(); view = 'dashboard'; authMode = ''; boot(); },
+    logout: async () => { await api('/api/logout', {}); me = null; S = null; feedData = null; admData = null; digData = null; ext = null; tour = null; tourShow(); view = 'dashboard'; authMode = ''; boot(); },
     handover: async e => {
       const b = S.bookings.find(x => x.id === e.id); if (!b) return; const r = await api('/api/people', {}); if (!r.ok) return toast(r.error);
       dialog(`<h2>Hand over responsibility</h2><p class="small muted" style="margin-top:0">${esc(b.borrower)} – the person responsible gets the overdue reminders and is expected to make sure everything comes back.</p><form><label>Who is responsible?</label><select name="who">${r.people.map(n => `<option ${n === b.createdBy ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Hand over</button></div></form>`,
