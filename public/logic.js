@@ -296,10 +296,10 @@
   }
   function icalFeed(state, o) {
     o = o || {}; const today = o.today, cats = Array.isArray(o.cats) && o.cats.length && !o.cats.includes('*') ? o.cats : null, from = addDays(today, -60);
-    const catOf = it => (it.category || '').trim() || '__none__', ymd = d => d.replace(/-/g, '');
+    const ymd = d => d.replace(/-/g, '');
     const esc = t => String(t == null ? '' : t).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
     const fold = line => { const enc = new TextEncoder(); let out = '', cur = '', n = 0; for (const ch of line) { const b = enc.encode(ch).length; if (n + b > 74) { out += cur + '\r\n '; cur = ''; n = 0; } cur += ch; n += b; } return out + cur; };
-    const groups = bookingEvents(state, (b, it) => !(b.status === 'returned' && b.end < from) && (!cats || cats.includes(catOf(it))));
+    const groups = bookingEvents(state, (b, it) => !(b.status === 'returned' && b.end < from) && (!cats || inCats(it, cats) || cats.includes((it.category || '').trim())));
     const stamp = o.stamp || (ymd(today) + 'T000000Z'), name = o.groupName || 'Hitch';
     const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Hitch//Gear bookings//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
       'X-WR-CALNAME:' + esc(o.label ? `${name} – ${o.label}` : name + ' – gear'), 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
@@ -402,7 +402,7 @@
     if (kind && !noRego) { data.tracked = true; data.needsDriver = true; data.requirements = REGO; }
     if (noRego) { data.needsDriver = false; data.requirements = []; if (data.tracked === undefined) data.tracked = !!it.tracked; }
     const tr = data.tracked === true || data.tracked === 'on';
-    Object.assign(it, { kind, noRego, name, code: (data.code || '').trim(), category: (data.category || '').trim(),
+    Object.assign(it, { kind, noRego, name, code: (data.code || '').trim(), category: catsOf(data).join(', '),
       location: (data.location || '').trim(), total, minLevel: parseInt(data.minLevel, 10) || 0,
       checklist: (data.checklist || '').trim(), checklistRequired: required, tracked: tr, returnStates: parseStates(data.returnStates), notes: (data.notes || '').trim(),
       purchased: bought, value: val === null ? null : Math.round(val * 100) / 100,
@@ -1090,7 +1090,7 @@
         if (ex.tracked && !list) return { ok: false, error: `${name}: it is tracked one by one, so each one needs its own row with an asset ID.` };
         const from = ex.total; ex.total += bump;
         if (list) { const e = mkUnits(ex, list, from); if (e) return { ok: false, error: `${name}: ${e}` }; tracked += list.length; }
-        if (!ex.category && r.category) ex.category = String(r.category).trim(); if (!ex.location && r.location) ex.location = String(r.location).trim();
+        if (!ex.category && r.category) ex.category = catsOf(r).join(', '); if (!ex.location && r.location) ex.location = String(r.location).trim();
         if ((ex.value == null) && r.value !== '' && r.value != null && !isNaN(Number(r.value))) ex.value = Number(r.value);
         if (!ex.purchased && /^\d{4}-\d\d-\d\d$/.test(r.purchased || '')) ex.purchased = r.purchased;
         merged++;
@@ -1122,6 +1122,27 @@
     }
     if (!changed) return { ok: false, error: 'No dates were changed.' };
     log(s, `Renewed rego for ${changed} unit${changed === 1 ? '' : 's'}`, today); return { ok: true, changed };
+  }
+  // An item can be in several categories, kept as one text with commas between ("Camping, Safety")
+  function catsOf(it) {
+    const seen = new Map(); for (const c of String((it && it.category) || '').split(',')) { const x = c.trim().replace(/\s+/g, ' '); if (x && !seen.has(x.toLowerCase())) seen.set(x.toLowerCase(), x); }
+    return [...seen.values()];
+  }
+  const inCats = (it, cats) => { const own = catsOf(it); return own.length ? own.some(c => cats.includes(c)) : cats.includes('__none__'); };
+  // Puts one or more categories into another (or renames one) on every item. Other spellings of the new name, like "camping", are joined to it too.
+  function mergeCategories(s, from, to, today) {
+    to = String(to || '').trim().replace(/\s+/g, ' '); from = Array.isArray(from) ? [...new Set(from.map(String))] : [];
+    if (!from.length) return { ok: false, error: 'Tick at least one category.' };
+    if (!to) return { ok: false, error: 'Type the name to use.' };
+    if (to.includes(',')) return { ok: false, error: 'Use one name, without a comma.' };
+    if (to.length > 40) return { ok: false, error: 'Use a name of 40 letters or fewer.' };
+    let changed = 0; const gone = new Set();
+    for (const it of s.items) {
+      const own = catsOf(it), now = own.map(c => { if (c === to || !(from.includes(c) || c.toLowerCase() === to.toLowerCase())) return c; gone.add(c); return to; });
+      if (now.every((c, k) => c === own[k])) continue; it.category = catsOf({ category: now.join(',') }).join(', '); changed++;
+    }
+    if (!changed) return { ok: false, error: 'Nothing to change: no other category was ticked.' };
+    log(s, `Categories: ${[...gone].join(', ')} → ${to} (${changed} item${changed === 1 ? '' : 's'})`, today); return { ok: true, changed, to, gone: [...gone] };
   }
   /* Photos: what a photo is of is { itemId }, { itemId, unit } or { itemId, issueId }. The inventory only holds the photo's id. */
   function photoOf(s, t) {
@@ -1338,7 +1359,7 @@
     setLevels(s, gas.id, { Full: 9, 'Part used': 3, Empty: 2 }, t);
     stove.needs = [{ itemId: gas.id, per: 1 }]; // booking a stove books a gas bottle with it
     const gaz = add({ name: 'Gazebo', total: 2, category: 'Events', location: 'Shed' });
-    const fak = add({ name: 'First aid kit', code: 'FAK', total: 4, category: 'Safety', location: 'Hall cupboard', minLevel: 2 });
+    const fak = add({ name: 'First aid kit', code: 'FAK', total: 4, category: 'Safety, Camping', location: 'Hall cupboard', minLevel: 2 });
     const ruck = add({ name: 'Rucksack 60L', total: 12, category: 'Hiking', location: 'Container 2' });
     add({ name: 'Sleeping bag', code: 'SLB', total: 12, category: 'Camping', location: 'Container 2', bundle: 'Sleeping kit' });
     add({ name: 'Sleeping bag liner', code: 'SBL', total: 10, category: 'Camping', location: 'Container 2', bundle: 'Sleeping kit' });
@@ -1447,7 +1468,7 @@
     return s;
   }
 
-  const VERSION = 69; // the same number as in sw.js (a test checks): change both with every release
+  const VERSION = 72; // the same number as in sw.js (a test checks): change both with every release
   // Is this copy behind the released version? `own` and `latest` are the numbers from public/sw.js. The nightly job keeps
   // the result; `since` is the day this version was first found to be behind, and starts again once the copy is updated.
   function trackUpdate(prev, own, latest, today) {
@@ -1493,7 +1514,7 @@
     return { calendar: { id: 'demo', name: 'Hall bookings', color: 1 }, events };
   }
 
-  const api = { VERSION, zip, unzip, setPhotos, photoTarget, photoOf, mayPhoto, setPhoto, demoCalendar, trackUpdate, updateDue, mayEditItem, mayMaintain, forViewer, cameraScan, setCameraScan, stocktakeBlock, stocktakeOverlaps, saveStocktake, deleteStocktake, openStocktake, countStock, stocktakeReport, finishStocktake, repeatDates, cancelSeries, unitProblem, setRepairCost, repairCost, repairReport, importItems, renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, maxBookable, checklistLines, toISO, parse, addDays, diffDays, newState, oos, available, stock,
+  const api = { VERSION, mergeCategories, catsOf, inCats, zip, unzip, setPhotos, photoTarget, photoOf, mayPhoto, setPhoto, demoCalendar, trackUpdate, updateDue, mayEditItem, mayMaintain, forViewer, cameraScan, setCameraScan, stocktakeBlock, stocktakeOverlaps, saveStocktake, deleteStocktake, openStocktake, countStock, stocktakeReport, finishStocktake, repeatDates, cancelSeries, unitProblem, setRepairCost, repairCost, repairReport, importItems, renewRegos, bookingEvents, icalFeed, startReminders, expiryEmail, usageReport, undoCancel, restoreItem, saveTeam, deleteTeam, teamAccess, demoState, saveUnit, setExpiryWarn, expiryWarn, datesBlocked, DRIVER, itemWorth, totalValue, setResponsible, saveKit, deleteKit, readyWarn, setReadyWarn, readyOf, levelsInStore, setLevels, moveState, planLines, digest, unitName, unitInfo, reportUnitIssue, scanCheckOut, migrateBundles, needsOf, maxBookable, checklistLines, toISO, parse, addDays, diffDays, newState, oos, available, stock,
     overdueReminder, taskDue, maintenanceList, alerts, saveItem, deleteItem, createBooking, createBookings, cancelBooking, editBooking, checkOut, checkOutMany, returnMany,
     returnBooking, reportIssue, resolveIssue, setIssueFunctional, addTask, deleteTask, completeTask,
     savePatrol, deletePatrol, saveEvent, deleteEvent, saveEventPatrol, deleteEventPatrol, moveEventReturn, membersFor };

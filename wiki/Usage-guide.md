@@ -1,7 +1,7 @@
 # Usage guide
 
 ## Items
-**Items → + Add item.** Each item has a name (unique), optional code, category, quantity owned, optional low-stock minimum, purchase date and value, and notes. Useful options:
+**Items → + Add item.** Each item has a name (unique), optional code, one or more categories (commas between), quantity owned, optional low-stock minimum, purchase date and value, and notes. Useful options:
 - **Track each one individually**: numbers each unit (#1…#10) with its own page and QR code. See [Trailers and boats](Trailers-and-boats).
 - **Checklist on return**: optional or compulsory. Each line is marked Pass or Fail; a Fail takes the affected units to the maintenance list.
 - **Return states** (e.g. `Full, Partial, Empty` for gas bottles) and **Ready to go straight back out** (e.g. `Full, Partial`). Check-out and return then record the state of every unit, and the item keeps a running tally in store. **🔄 Change state** moves units between states (e.g. after a refill) and **🔢 Count what's in store** sets the tally.
@@ -87,6 +87,7 @@ Dashboard alerts cover: booked soon, due back, overdue, booked soon but previous
 - **Team**: invite links, shared links, roles, passwords, emails, remove people.
 - **Email summary** and overdue reminders; **Ready-stock warnings**; **Expiry warnings** (default 60 and 30 days); **Camera scanning** (who can use it).
 - **Teams**: put leaders together so they see each other's bookings.
+- **Categories**: merge or rename them on every item at once.
 - **Backup / restore** (JSON); the **activity log** records who did what.
 - Everyone can change their own email under Settings → Change email (required on every account).
 

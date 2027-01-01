@@ -108,7 +108,11 @@ Each booking shows **👤 Responsible: name** (the person who made it). They get
 
 ## Categories and printable sheets
 
-Items already have a **Category** (the item form now suggests the ones you've used, so spelling stays consistent). On the Items tab you can filter the list by category, and **🖨 Print sheet** makes a list for the categories you tick, e.g. all the Hiking and Boating gear, grouped by category, with the quantity owned and blank columns to write in. Choose how many blank columns (1–12) and, if you like, give them headings such as the patrol names; leave them empty to fill in by hand. Use your browser's print dialog to choose paper size or landscape.
+Items already have a **Category** (as you type, the item form suggests the ones already in use, so spelling stays consistent; **Stored at** does the same). On the Items tab you can filter the list by category, and **🖨 Print sheet** makes a list for the categories you tick, e.g. all the Hiking and Boating gear, grouped by category, with the quantity owned and blank columns to write in. Choose how many blank columns (1–12) and, if you like, give them headings such as the patrol names; leave them empty to fill in by hand. Use your browser's print dialog to choose paper size or landscape.
+
+An item can be in **several categories**: type them with commas between, like "Camping, Safety". It shows up when you filter by any of them, in the Items list, the calendar and calendar feeds. A printed sheet lists it once, under the first of its categories that you ticked.
+
+**Merging and renaming (admins):** go to **Settings → Categories → Merge or rename**. Tick the categories to join, check the new name and press **Merge**. Ticking just one renames it. Every item using them is updated, and so are calendar links limited to them. Other spellings of the new name, such as "camping" for "Camping", are joined in as well. To go back you'd have to restore a backup or edit the items, so take a backup first if you're changing a lot.
 
 ## Purchase date and value
 

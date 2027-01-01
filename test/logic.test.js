@@ -893,6 +893,23 @@ t('a copy that misses a release is noticed after two days', () => {
   u = L.trackUpdate(u, 67, 68, '2026-01-05'); assert(!L.updateDue(u, '2026-01-06')); // it did update, just not to the newest yet
   u = L.trackUpdate(u, 68, 68, '2026-01-06'); assert.strictEqual(u.since, ''); assert(!L.updateDue(null, '2026-01-06'));
 });
+t('an item can be in several categories', () => {
+  const s = L.newState(), D = '2026-03-01', add = (name, category) => L.saveItem(s, { name, total: 2, category }, D).item;
+  const a = add('Kit', ' Safety ,camping,, Safety,  Car   boot '), b = add('Tent', 'Camping'), c = add('Rope', ' , ');
+  assert.strictEqual(a.category, 'Safety, camping, Car boot'); assert.deepStrictEqual(L.catsOf(a), ['Safety', 'camping', 'Car boot']); assert.strictEqual(c.category, '');
+  assert(L.inCats(a, ['Safety']) && L.inCats(a, ['Car boot', 'x']) && !L.inCats(a, ['Car']) && !L.inCats(a, ['__none__']) && L.inCats(c, ['__none__']) && !L.inCats(undefined, ['Safety']));
+  for (const it of [a, b, c]) L.createBooking(s, { itemId: it.id, qty: 1, start: D, end: D, borrower: 'For ' + it.name }, D);
+  const feed = cats => ['Kit', 'Tent', 'Rope'].filter(n => L.icalFeed(s, { today: D, cats }).includes('For ' + n)); assert.deepStrictEqual(feed(['Safety']), ['Kit']); assert.deepStrictEqual(feed(['__none__']), ['Rope']); assert.deepStrictEqual(feed(['Car boot', 'Camping']), ['Kit', 'Tent']);
+  assert.deepStrictEqual(feed(['Safety, camping, Car boot']), ['Kit']); // a link made when that was one category still works
+  assert(L.importItems(s, [{ name: 'Lamp', total: 1, category: 'Camping,Cooking ', mode: 'new' }], D).ok); assert.strictEqual(s.items.find(i => i.name === 'Lamp').category, 'Camping, Cooking');
+});
+t('categories are merged or renamed on every item', () => {
+  const s = L.newState(), D = '2026-03-01', add = (name, category) => L.saveItem(s, { name, total: 1, category }, D).item;
+  const a = add('A', 'Tents, Camping'), b = add('B', 'tents'), c = add('C', 'Shelter, Tents'), d = add('D', 'Cooking'), m = (f, t) => L.mergeCategories(s, f, t, D), all = () => [a, b, c, d].map(x => x.category);
+  for (const [f, t] of [[[], 'X'], ['Tents', 'X'], [['Tents'], ' '], [['Tents'], 'X, Y'], [['Cooking'], 'Cooking'], [['Nope'], 'X'], [['Tents'], 'x'.repeat(41)]]) assert(!m(f, t).ok, JSON.stringify([f, t])); assert.deepStrictEqual(all(), ['Tents, Camping', 'tents', 'Shelter, Tents', 'Cooking']);
+  let r = m(['Shelter'], 'Tents'); assert.strictEqual(r.changed, 2); assert.deepStrictEqual(r.gone.sort(), ['Shelter', 'tents']); assert.deepStrictEqual(all(), ['Tents, Camping', 'Tents', 'Tents', 'Cooking']); // listed once; the odd spelling joins too
+  r = m(['Cooking'], 'Kitchen'); assert(r.ok && d.category === 'Kitchen'); assert(/Cooking → Kitchen \(1 item\)/.test(JSON.stringify(s.log)));
+});
 t('photos: leaders add to anything without one, but only some can change one', () => {
   const s = L.newState(), D = '2026-03-01'; const it = L.saveItem(s, { name: 'Dome', total: 2, tracked: true }, D).item;
   Object.assign(s, { actor: 'Lee', actorRole: 'leader' });

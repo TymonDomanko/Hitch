@@ -254,6 +254,13 @@ let n = 0; const ok = m => console.log('ok -', m, ++n);
       assert.strictEqual((await client()('/api/calendars')).status, 401);
       assert((await admin('/api/admin', { action: 'calDelete', id: c.id })).ok); assert.deepStrictEqual(await list(admin), []); ok('a removed calendar is gone'); site.close();
     }
+    { // merging categories: admins only, and calendar links follow
+      const op = (who, op, ...args) => who('/api/op', { op, args, today }), id = (await op(admin, 'saveItem', { name: 'Merge me', total: 1, category: 'Zed, Other' })).item.id;
+      const tok = (await admin('/api/feeds', { action: 'create', label: 'z', cats: ['Zed', 'Yak'] })).token, vt = (await viewer('/api/feeds', { action: 'create', label: 'v', cats: ['Zed', 'Keep'] })).token;
+      assert.strictEqual((await op(viewer, 'mergeCategories', ['Zed'], 'Yak')).status, 403); r = await op(admin, 'mergeCategories', ['Zed'], 'Yak'); assert(r.ok, r.error); assert.strictEqual(r.state.items.find(i => i.id === id).category, 'Yak, Other');
+      const cats = async (who, t) => (await who('/api/feeds', { action: 'list' })).feeds.find(f => f.token === t).cats; assert.deepStrictEqual(await cats(admin, tok), ['Yak']); assert.deepStrictEqual(await cats(viewer, vt), ['Yak', 'Keep']); ok('merging a category also updates calendar links limited to it');
+      await op(admin, 'deleteItem', id); for (const [w, t] of [[admin, tok], [viewer, vt]]) await w('/api/feeds', { action: 'delete', token: t }); g.state = (await admin('/api/state')).state;
+    }
     { // photos
       const jpg = k => Buffer.from([0xff, 0xd8, 0xff, 0xe0, k, 1, 2, 3, 4, 5, 6]).toString('base64'), d = k => ({ data: jpg(k), thumb: jpg(k + 1), today });
       const inv = await admin('/api/admin', { action: 'invite', role: 'leader' }), leader = client(); assert((await leader('/api/join', { code: inv.code, name: 'Pic Leader', email: 'pic@example.com', password: 'picture pass' })).ok);
