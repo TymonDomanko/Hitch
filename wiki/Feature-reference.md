@@ -112,6 +112,8 @@ Items already have a **Category** (as you type, the item form suggests the ones 
 
 An item can be in **several categories**: type them with commas between, like "Camping, Safety". It shows up when you filter by any of them, in the Items list, the calendar and calendar feeds. A printed sheet lists it once, under the first of its categories that you ticked.
 
+**Merging and renaming (admins):** go to **Settings → Categories → Merge or rename**. Tick the categories to join, check the new name and press **Merge**. Ticking just one renames it. Every item using them is updated, and so are calendar links limited to them. Other spellings of the new name, such as "camping" for "Camping", are joined in as well. To go back you'd have to restore a backup or edit the items, so take a backup first if you're changing a lot.
+
 ## Purchase date and value
 
 Each item can have a **purchase date** and the **value of each one** in dollars (both optional). The item page shows "Bought 12 Mar 2024 · $349.50 each · $3,495.00 for all 10", the Items tab shows the total equipment value (and how many items have no value entered yet), and the items CSV gets Purchase date, Value each and Total value columns. They're included in backups automatically.

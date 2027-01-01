@@ -1524,6 +1524,33 @@
         <div class="err" id="fd-err"></div><button class="pri" data-act="feednew" style="margin-top:.4rem">Create link</button></div>
       <details style="margin-top:.6rem"><summary class="small">How to add it to your calendar</summary><div class="small muted" style="margin-top:.3rem"><b>Google Calendar:</b> Other calendars (+) → From URL → paste the link. Google can take several hours to refresh.<br><b>Apple Calendar:</b> File → New Calendar Subscription.<br><b>Outlook:</b> Add calendar → Subscribe from web.<br>Use "Copy link", not a download, so it keeps updating.</div></details></div>`;
   }
+  /* categories (admins): merge or rename */
+  const catCount = c => S.items.filter(i => L.catsOf(i).includes(c)).length, nItems = n => `${n} item${n === 1 ? '' : 's'}`;
+  function catsCard() {
+    const cs = categories(), low = cs.map(c => c.toLowerCase()), twin = c => low.filter(x => x === c.toLowerCase()).length > 1;
+    return `<h3>Categories</h3><div class="card"><p class="small muted" style="margin-top:0">Tidy up by merging categories into one, or renaming one. Every item using them is updated.</p>
+      ${cs.length ? `<div class="row" style="gap:.35rem">${cs.map(c => `<span class="tag ${twin(c) ? 'amb' : ''}">${esc(c)} · ${catCount(c)}</span>`).join('')}</div>${cs.some(twin) ? '<div class="small muted" style="margin-top:.4rem">The highlighted ones are the same word with different capitals.</div>' : ''}<div class="row" style="margin-top:.6rem"><button class="sm pri" data-act="catmerge">Merge or rename</button></div>` : '<div class="small muted">No items have a category yet.</div>'}</div>`;
+  }
+  function catForm() {
+    let typed = false;
+    dialog(`<h2>Merge or rename categories</h2><form><label style="margin-top:0">Tick the ones to merge, or just one to rename it</label>
+      <div id="mcs" style="max-height:38vh;overflow:auto">${categories().map(c => `<label style="display:flex;gap:.5rem;align-items:center;color:inherit;margin:.3rem 0"><input type="checkbox" class="mc" value="${esc(c)}"> ${esc(c)} <span class="muted small">(${nItems(catCount(c))})</span></label>`).join('')}</div>
+      <label>New name</label><input name="to" maxlength="40" required autocomplete="off"><div class="small muted" id="mcsay">Nothing ticked yet.</div>
+      <div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Merge</button></div></form>`,
+      async d => {
+        const from = ticked(), r = await call('mergeCategories', from, d.to); if (!r.ok) return r;
+        if (r.gone.includes(catf)) catf = r.to; if (r.gone.includes(cal.cat)) cal.cat = r.to; feedData = null; // filters in use follow the new name
+        toast(`${nItems(r.changed)} moved to ${r.to}`); return r;
+      });
+    const ticked = () => [...document.querySelectorAll('#mcs .mc:checked')].map(x => x.value), box = $('#dlg [name=to]');
+    const say = () => {
+      const t = ticked(); if (!typed) box.value = t.slice().sort((x, y) => catCount(y) - catCount(x))[0] || ''; // suggests the one used most
+      const to = box.value.trim(), n = S.items.filter(i => L.catsOf(i).some(c => t.includes(c) && c !== to)).length, out = t.filter(c => c !== to);
+      $('#mcsay').textContent = !t.length ? 'Nothing ticked yet.' : !to ? 'Type the name to use.' : !out.length ? (t.length === 1 ? 'Tick another to merge, or type a new name to rename it.' : '') : `${out.join(', ')} → ${to}. ${nItems(n)} will change. This can't be undone with one click.`;
+      $('#dlg button.pri').textContent = t.length === 1 && !categories().some(c => c !== t[0] && c === to) ? 'Rename' : 'Merge';
+    };
+    $('#mcs').addEventListener('change', say); box.addEventListener('input', () => { typed = !!box.value.trim(); say(); });
+  }
   /* other calendars shown in Hitch's (admins) */
   const COLORS = ['Purple', 'Orange', 'Teal', 'Pink', 'Brown', 'Grey'];
   function calsCard() {
@@ -1554,7 +1581,7 @@
     let cur = null;
     for (const el of kids) {
       if (el.tagName === 'H3') { const t = el.textContent.trim(); cur = document.createElement('details'); cur.className = 'sec'; cur.open = openSec.has(t);
-        const sm = document.createElement('summary'); sm.textContent = t; cur.appendChild(sm); cur.addEventListener('toggle', () => { cur.open ? openSec.add(t) : openSec.delete(t); }); root.replaceChild(cur, el); continue; }
+        const sm = document.createElement('summary'); sm.textContent = t; cur.appendChild(sm); cur.addEventListener('toggle', e => { e.target.open ? openSec.add(t) : openSec.delete(t); }); root.replaceChild(cur, el); continue; }
       if (cur && el.tagName !== 'H2') cur.appendChild(el);
     }
   }
@@ -1683,7 +1710,7 @@
       <label>Browser notifications <span class="muted">(this device)</span></label><div class="row"><span>${prefs.notify && perm === 'granted' ? '<span class="tag grn">on</span>' : '<span class="tag">off</span>'}</span>
       <button data-act="notify">${prefs.notify ? 'Turn off' : 'Turn on'}</button><span class="small muted">Pops up urgent alerts while the page is open.</span></div></div>
     ${feedsCard()}
-    ${isAdmin() ? calsCard() : ''}
+    ${isAdmin() ? calsCard() + catsCard() : ''}
     ${isAdmin() ? teamsCard() : ''}
     ${isAdmin() ? `<h3>Team</h3><div class="card">${admData ? `<table>${admData.users.map(u => `<tr><td>${esc(u.name)}<div class="small ${u.email ? 'muted' : ''}" style="${u.email ? '' : 'color:#b3261e'}">${u.email ? esc(u.email) : 'no email yet'} <a href="#" data-act="setemail" data-id="${u.id}">${u.email ? 'change' : 'set'}</a></div></td><td><select data-role="${u.id}" style="width:auto">${roles(u.role)}</select></td><td style="text-align:right"><button class="sm" data-act="resetpw" data-id="${u.id}">Reset password</button> <button class="sm dng" data-act="rmuser" data-id="${u.id}">Remove</button></td></tr>`).join('')}</table>
       ${admData.invites.length ? `<h3>Pending invites</h3>${admData.invites.map(i => `<div class="row small"><span class="sp">${i.multi ? `shared ${i.role} link (${i.uses} of ${i.max_uses} used)` : i.role} · expires ${fd(L.toISO(new Date(i.expires * 1000)))} · by ${esc(i.created_by)}</span><button class="sm" data-act="revoke" data-id="${i.id}">Revoke</button></div>`).join('')}` : ''}
@@ -1932,7 +1959,7 @@
     photoload: () => { const f = document.createElement('input'); f.type = 'file'; f.accept = '.zip,application/zip'; f.onchange = async () => {
       if (!f.files[0]) return; const r = await loadPhotos(f.files[0]), ph = k => `${k} photo${k === 1 ? '' : 's'}`;
       dialog(`<h2>Load photos</h2>${r.error ? `<p style="color:#b3261e">${esc(r.error)}</p>` : ''}${r.done === undefined ? '' : `<p>✅ ${ph(r.done)} loaded.</p>${r.had ? `<p class="small muted">${ph(r.had)} skipped because the item already has one.</p>` : ''}${r.lost ? `<p class="small muted">${ph(r.lost)} skipped because the item or problem isn't in Hitch.</p>` : ''}${r.bad ? `<p class="small muted">${ph(r.bad)} missing from the ZIP or unreadable.</p>` : ''}`}<div class="row"><span class="sp"></span><button class="pri" data-close>Close</button></div>`); }; f.click(); },
-    calform: e => calForm(e.id),
+    catmerge: () => catForm(), calform: e => calForm(e.id),
     gshide: () => { localStorage.setItem('gs-hide', '1'); render(); },
     chgroup: () => dialog(`<h2>Group name</h2><form><label>Name shown in the app, emails and printouts</label><input name="group" value="${esc(groupName)}" maxlength="60" required><div class="err"></div><div class="row"><span class="sp"></span><button type="button" data-close>Cancel</button><button class="pri">Save</button></div></form>`, async d => { const r = await api('/api/admin', { action: 'setGroup', group: d.group }); if (r.ok) { groupName = r.group; toast('Saved'); render(); } return r; }),
     logout: async () => { await api('/api/logout', {}); me = null; S = null; feedData = null; admData = null; digData = null; ext = null; tour = null; tourShow(); view = 'dashboard'; authMode = ''; boot(); },

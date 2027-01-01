@@ -20,7 +20,7 @@ const RANK = { viewer: 0, leader: 1, admin: 2 };
 // (Some ops are stricter than this inside logic.js: leaders only change items they added, and maintenance needs a maintenance team.)
 const OPS = {
   importItems: 'admin', renewRegos: 'admin', saveItem: 'leader', createBooking: 'leader', createBookings: 'leader', checkOutMany: 'leader', returnMany: 'leader', cancelBooking: 'leader', cancelSeries: 'leader', setRepairCost: 'leader', editBooking: 'leader', setResponsible: 'leader', saveUnit: 'leader', checkOut: 'leader', returnBooking: 'leader',
-  setPhoto: 'leader', setPhotos: 'admin', reportIssue: 'leader', reportUnitIssue: 'leader', setLevels: 'leader', moveState: 'leader', scanCheckOut: 'leader', resolveIssue: 'leader', setIssueFunctional: 'leader', addTask: 'leader', deleteTask: 'leader', completeTask: 'leader',
+  setPhoto: 'leader', setPhotos: 'admin', mergeCategories: 'admin', reportIssue: 'leader', reportUnitIssue: 'leader', setLevels: 'leader', moveState: 'leader', scanCheckOut: 'leader', resolveIssue: 'leader', setIssueFunctional: 'leader', addTask: 'leader', deleteTask: 'leader', completeTask: 'leader',
   saveKit: 'leader', deleteKit: 'admin', savePatrol: 'leader', deletePatrol: 'leader', saveEvent: 'leader', deleteEvent: 'leader', saveEventPatrol: 'leader', moveEventReturn: 'leader', deleteEventPatrol: 'leader',
   deleteItem: 'admin', setReadyWarn: 'admin', setCameraScan: 'admin', setExpiryWarn: 'admin', saveTeam: 'admin', deleteTeam: 'admin', restoreItem: 'admin', undoCancel: 'leader', replaceState: 'admin', saveStocktake: 'admin', deleteStocktake: 'admin', finishStocktake: 'admin', countStock: 'admin',
 };
@@ -110,7 +110,7 @@ async function login(env, req, url, body) {
   return json({ ok: true }, 200, { 'set-cookie': await newSession(env, u.id, url) });
 }
 
-async function applyOp(env, user, op, args, today, saved) { // saved: run once the change is stored
+async function applyOp(env, user, op, args, today, saved) { // saved: run once the change is stored, with its result
   if (!(op in OPS)) return fail('Unknown action.');
   if (isDemo(env) && op === 'replaceState') return fail(DEMO_BLOCKED + ' Use Reset demo in Settings.', 403);
   if (RANK[user.role] < RANK[OPS[op]]) return fail('Your role does not allow that.', 403);
@@ -154,7 +154,7 @@ async function applyOp(env, user, op, args, today, saved) { // saved: run once t
     if (toArchive.length) { try { await env.DB.batch(toArchive.map(([k, ref, day, d]) => env.DB.prepare('INSERT OR IGNORE INTO archive (kind,ref,day,data) VALUES (?,?,?,?)').bind(k, ref, day, JSON.stringify(d)))); } catch (e) { console.error('archive', e); return fail('Could not save that just now. Please try again.', 503); } }
     const r = await env.DB.prepare('UPDATE state SET json=?, version=version+1 WHERE id=1 AND version=?').bind(out, row.version).run();
     if (r.meta.changes === 1) {
-      if (saved) await saved();
+      if (saved) await saved(res);
       return json(Object.assign({}, res, { ok: true, version: row.version + 1, state }));
     }
   }
@@ -648,7 +648,9 @@ async function handle(req, env) {
   if (path === '/api/op' && req.method === 'POST' && !user.email) return fail('Add your email address first (you will be asked when the page reloads).', 403);
   if (path === '/api/op' && req.method === 'POST') {
     if (body.op === 'setPhoto' || body.op === 'setPhotos') return fail('Unknown action.'); // only through /api/photos, which stores the picture too
-    return applyOp(env, user, body.op, body.args, body.today);
+    // calendar links limited to a category that was merged follow it, or they would quietly go empty
+    const follow = async ({ gone, to }) => { const todo = []; for (const f of (await env.DB.prepare('SELECT token,cats FROM feeds').all()).results) { const c = JSON.parse(f.cats || '[]'); if (c.some(x => gone.includes(x))) todo.push(env.DB.prepare('UPDATE feeds SET cats=? WHERE token=?').bind(JSON.stringify([...new Set(c.map(x => gone.includes(x) ? to : x))]), f.token)); } if (todo.length) await env.DB.batch(todo); };
+    return applyOp(env, user, body.op, body.args, body.today, body.op === 'mergeCategories' ? follow : null);
   }
   if (path === '/api/archive' && req.method === 'POST') {
     if (user.role === 'viewer') return fail('Your role does not allow that.', 403);
