@@ -102,6 +102,8 @@ Dashboard alerts cover: booked soon, due back, overdue, booked soon but previous
 | Change or cancel a booking | | their own | ✔ |
 | Report a problem, change states, count states | | ✔ | ✔ |
 | Add items | | ✔ | ✔ |
+| Add a [photo](Photos) to something that has none | | ✔ | ✔ |
+| Change or remove an item's photo | | on items they added | ✔ |
 | Change an item or its unit details | | ones they added | ✔ |
 | Delete items, **Update regos** for everything | | | ✔ |
 | Create and edit kits | | ✔ | ✔ |
